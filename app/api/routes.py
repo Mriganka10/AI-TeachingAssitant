@@ -508,6 +508,37 @@ def run_agent_job(job_id: str) -> None:
         db.close()
 
 
+INTERRUPTED_VIDEO_WARNING = (
+    "Your teacher's guide and slides are ready, but the video was interrupted because the "
+    "server restarted. Create the lesson again with video turned on to get it."
+)
+
+
+def resume_interrupted_jobs() -> list[str]:
+    """Recover jobs a restart cut short when jobs run inside the web process.
+
+    Jobs that only had the video left are completed with a note (their documents are already
+    saved). Jobs still writing content or files are run again; `run_agent_job` reuses any
+    content that was already generated. Returns the IDs that were restarted.
+    """
+    if settings.uses_sqs_agent_queue or not settings.resume_interrupted_jobs:
+        return []  # SQS redelivers unfinished messages to the worker by itself
+    restart: list[str] = []
+    with SessionLocal() as db:
+        jobs = db.scalars(
+            select(AgentJob).where(AgentJob.status.in_(("running", "content_ready", "documents_ready")))
+        ).all()
+        for job in jobs:
+            if job.status == "documents_ready":
+                job.status = "completed"
+                job.error_message = INTERRUPTED_VIDEO_WARNING
+                job.completed_at = datetime.now(UTC)
+            else:
+                restart.append(job.id)
+        db.commit()
+    return restart
+
+
 def _persist_artifact(db: Session, path: Path, *, tenant_id: str, job_id: str) -> Artifact:
     artifact = Artifact(
         tenant_id=tenant_id,

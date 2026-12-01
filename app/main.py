@@ -1,3 +1,5 @@
+import logging
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -5,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import router
+from app.api.routes import resume_interrupted_jobs, router, run_agent_job
 from app.core.config import settings
 from app.core.database import create_schema
 
@@ -18,6 +20,15 @@ async def lifespan(_: FastAPI):
         raise RuntimeError("Production requires a PostgreSQL DATABASE_URL.")
     if not settings.is_production:
         create_schema()
+    restarted = resume_interrupted_jobs()
+    if restarted:
+        logging.getLogger(__name__).info("Resuming %s interrupted job(s).", len(restarted))
+        # One at a time, off the startup path, so the server answers requests immediately.
+        threading.Thread(
+            target=lambda: [run_agent_job(job_id) for job_id in restarted],
+            name="resume-jobs",
+            daemon=True,
+        ).start()
     yield
 
 

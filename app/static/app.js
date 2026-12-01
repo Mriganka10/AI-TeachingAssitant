@@ -704,14 +704,32 @@ $("#review-form").onsubmit = async (event) => {
 // One lesson: progress, downloads and a readable preview
 // ---------------------------------------------------------------------------
 
+// A dropped connection (server restarting, Wi-Fi blip) is retried; other errors stop polling.
+function isConnectionError(error) {
+  return error instanceof TypeError || /busy or briefly unavailable/.test(error.message || "");
+}
+
 async function openLesson(jobId) {
   const token = state.pollToken;
   resetLessonView();
   $("#loader").classList.remove("hidden");
   const startedAt = Date.now();
+  let failures = 0;
   try {
     for (;;) {
-      const job = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
+      let job;
+      try {
+        job = await api(`/api/jobs/${encodeURIComponent(jobId)}`);
+        failures = 0;
+      } catch (error) {
+        if (!isConnectionError(error) || failures >= 60) throw error;
+        failures += 1;
+        if (token !== state.pollToken) return;
+        showNotice("Lost connection to the server. Reconnecting... Your work continues on the server.", "warning");
+        await sleep(Math.min(10000, 2000 + failures * 1000));
+        if (token !== state.pollToken) return;
+        continue;
+      }
       if (token !== state.pollToken) return; // user navigated away
       renderLesson(job, Math.round((Date.now() - startedAt) / 1000));
       if (TERMINAL.includes(job.status)) break;
@@ -720,7 +738,12 @@ async function openLesson(jobId) {
     }
   } catch (error) {
     if (token !== state.pollToken) return;
-    showNotice(error.message, "error");
+    showNotice(
+      isConnectionError(error)
+        ? "The server could not be reached. Check that it is running, then reopen this page."
+        : error.message,
+      "error",
+    );
   } finally {
     if (token === state.pollToken) $("#loader").classList.add("hidden");
   }

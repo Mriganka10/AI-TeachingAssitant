@@ -374,3 +374,28 @@ def test_sqs_backend_enqueues_existing_job_without_running_inline(monkeypatch) -
     assert response.json()["status"] == "running"
     assert queued == [response.json()["job_id"]]
     assert job.json()["status"] == "running"
+
+
+def test_interrupted_jobs_are_recovered_on_startup(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "resume_interrupted_jobs", True)
+    with SessionLocal() as db:
+        video_only = AgentJob(tenant_id="example-edu", created_by="professor@example.edu",
+                              agent_type="teaching", request_payload={"topic": "Interrupted video"},
+                              status="documents_ready")
+        writing = AgentJob(tenant_id="example-edu", created_by="professor@example.edu",
+                           agent_type="teaching", request_payload={"topic": "Interrupted writing"},
+                           status="content_ready")
+        db.add_all([video_only, writing])
+        db.commit()
+        video_id, writing_id = video_only.id, writing.id
+
+    restarted = routes.resume_interrupted_jobs()
+    assert writing_id in restarted and video_id not in restarted
+    with SessionLocal() as db:
+        job = db.get(AgentJob, video_id)
+        assert job.status == "completed" and "server restarted" in job.error_message
+        db.get(AgentJob, writing_id).status = "failed"  # tidy up for other tests
+        db.commit()
+
+    monkeypatch.setattr(settings, "agent_execution_backend", "sqs")
+    assert routes.resume_interrupted_jobs() == []

@@ -77,7 +77,7 @@ pip install -e ".[dev]"
 cp .env.example .env
 # Set OPENAI_API_KEY in .env. For reuse, copy the value from your existing local
 # Multi-Rag-AI environment; do not commit it.
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --reload-dir app
 ```
 
 Open `http://127.0.0.1:8000`. In local mode, the OTP is returned by the request endpoint and shown

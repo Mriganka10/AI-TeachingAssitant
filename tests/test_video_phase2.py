@@ -170,9 +170,14 @@ def test_clips_are_skipped_when_animations_are_unavailable(tmp_path: Path, monke
 def test_clip_count_is_capped(tmp_path: Path, monkeypatch) -> None:
     built: list[str] = []
 
-    def fake_build(client, scene, **_):
+    def fake_build(client, scene, *, workdir, **_):
         built.append(scene.title)
-        return tmp_path / f"{scene.title}.mp4"
+        # Scratch work happens outside the project, in the system temporary folder.
+        assert not str(workdir).startswith(str(tmp_path))
+        workdir.mkdir(parents=True, exist_ok=True)
+        clip = workdir / "clip.mp4"
+        clip.write_bytes(b"clip")
+        return clip
 
     monkeypatch.setattr(animations, "animations_available", lambda: True)
     monkeypatch.setattr(animations, "build_animation", fake_build)
@@ -183,6 +188,7 @@ def test_clip_count_is_capped(tmp_path: Path, monkeypatch) -> None:
     )
     assert sorted(clips) == [0, 1]
     assert sorted(built) == ["S0", "S1"]
+    assert all(path.parent == tmp_path and path.read_bytes() == b"clip" for path in clips.values())
 
 
 # ---------------------------------------------------------------------------

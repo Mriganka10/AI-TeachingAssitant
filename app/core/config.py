@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     research_source_timeout_seconds: int = 15
     research_contact_email: str = ""  # optional; identifies requests to Crossref's polite pool
     agent_execution_backend: str = "background"
+    # In "background" mode jobs run inside the web process, so a restart interrupts them. On
+    # startup, unfinished jobs are resumed (or completed with a note if only the video was left).
+    # Turn off when several web processes share one database without SQS.
+    resume_interrupted_jobs: bool = True
     agent_queue_url: str | None = None
     agent_queue_wait_seconds: int = 20
     agent_queue_visibility_timeout_seconds: int = 900

@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
 from pathlib import Path
@@ -402,21 +403,34 @@ def build_clips(
     if not wanted:
         return {}
 
+    # Generated scene scripts are .py files. They are written to the system temporary folder,
+    # never inside the project, so a development server started with --reload does not restart
+    # (and kill this job) when they appear. Only the finished MP4 clips are copied back.
+    scratch = Path(tempfile.mkdtemp(prefix="professor-manim-"))
+
     def work(index: int) -> tuple[int, Path | None]:
-        return index, build_animation(
+        clip = build_animation(
             client,
             scenes[index],
-            workdir=workspace / f"animation-{index + 1:02d}",
+            workdir=scratch / f"animation-{index + 1:02d}",
             duration=max(2.0, durations[index]),
             cues=cues[index],
             ffmpeg=ffmpeg,
             media_duration=media_duration,
         )
+        if clip is None:
+            return index, None
+        kept = workspace / f"animation-{index + 1:02d}.mp4"
+        shutil.copyfile(clip, kept)
+        return index, kept
 
     clips: dict[int, Path] = {}
-    # Rendering is CPU-heavy; two at a time keeps the worker responsive.
-    with ThreadPoolExecutor(max_workers=min(2, len(wanted)), thread_name_prefix="manim") as pool:
-        for index, clip in pool.map(work, wanted):
-            if clip is not None:
-                clips[index] = clip
+    try:
+        # Rendering is CPU-heavy; two at a time keeps the worker responsive.
+        with ThreadPoolExecutor(max_workers=min(2, len(wanted)), thread_name_prefix="manim") as pool:
+            for index, clip in pool.map(work, wanted):
+                if clip is not None:
+                    clips[index] = clip
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
     return clips
