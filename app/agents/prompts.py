@@ -51,6 +51,11 @@ Quality requirements:
 - Include numerical problems only when the topic genuinely supports calculation. Otherwise return
   an empty numerical_problems array.
 - Complete a silent consistency review before returning the final structured response.
+- Language: write every field in the requested `language` (English when it is missing), for
+  students and the teacher alike, using the words a good teacher of that language uses in class.
+  When a technical term is usually said in English, give the English term in brackets after it
+  the first time. Keep formulas, symbols, numbers, units, source titles, URLs and source IDs
+  exactly as they are. The plain-language rules below apply in that language.
 {PLAIN_LANGUAGE}"""
 
 ACADEMIC_STYLE = """

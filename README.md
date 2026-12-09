@@ -77,19 +77,115 @@ pip install -e ".[dev]"
 cp .env.example .env
 # Set OPENAI_API_KEY in .env. For reuse, copy the value from your existing local
 # Multi-Rag-AI environment; do not commit it.
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --reload-dir app
 ```
 
 Open `http://127.0.0.1:8000`. In local mode, the OTP is returned by the request endpoint and shown
 in the UI. Use `LLM_SERVICE_MODE=mock` to test without calling OpenAI.
 
+## Sign-ins and the student picture explainer
+
+The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
+
+- Teacher and Researcher use the same staff account, so one email can use both the lesson and the
+  paper-review tools. Teacher opens on Home; Researcher opens on Review a paper.
+- Student accounts are separate. A student can sign in with any email (Gmail included) and gets a
+  private workspace that no other account can see. Students see only the picture explainer.
+  Teachers and researchers can use the picture explainer too (Explain a picture, Picture videos).
+- An email keeps its kind once it has signed in: a student email cannot open the teacher tools and
+  the reverse. Use a different email for the other kind of account.
+
+The picture explainer (`POST /api/agents/image-explainer`), for students and teachers: upload one picture (PNG, JPG
+or WEBP) and asks a question. OpenAI's vision model finds the parts worth explaining and writes the
+narration; the video then tours the picture in a 3D-style camera: it orbits the picture, flies to
+each part, tilts the view in perspective, dims everything else and names the part. A side panel
+shows short facts and a mini-map. Narration uses the same voice settings as the lesson videos.
+
+- **3D camera tour with labels** works with only `OPENAI_API_KEY` (plus ElevenLabs if that is your
+  narration provider).
+- **AI motion video** adds short AI motion shots from Gemini Omni Flash. These need billing on the
+  Gemini API key. Without it the video is still made as a camera tour and the student sees a note.
+- With `GEMINI_API_KEY` set (billing not needed), Gemini's free Flash model tightens the part
+  outlines. Free-tier requests may be used by Google to improve its products; set
+  `STUDENT_VIDEO_LOCATOR=openai` to turn this off.
+
+## Languages
+
+Lessons and picture videos can be made in any language. Type it in the Language box on either
+form (English, Hindi, Bengali, Tamil, Telugu, Marathi, Urdu, Japanese ... any language name).
+
+- The lesson package, teacher's guide (Word and PDF), slides and video are written in that
+  language; technical terms usually said in English are given in brackets the first time.
+- Fixed headings such as "Learning Objectives" are translated once per language with OpenAI and
+  cached in `DATA_DIR/labels`.
+- Narration: OpenAI speech is told which language to speak. With ElevenLabs, the 29 languages of
+  Multilingual v2 use `ELEVENLABS_MODEL_ID`; others (Bengali, Telugu, Marathi, Gujarati...) use
+  `ELEVENLABS_LANGUAGE_MODEL_ID` (default `eleven_v3`).
+- Fonts: Windows already has Nirmala UI (all Indian scripts), Segoe UI, Leelawadee UI, Microsoft
+  YaHei, Yu Gothic and Malgun Gothic. On Linux install `fonts-noto-core` (and `fonts-noto-cjk` for
+  Chinese, Japanese, Korean). Script fonts without English letters are merged once with Noto Sans
+  and cached in `DATA_DIR/fonts`. Extra fonts can go in `FONT_DIR`.
+- Indian scripts need shaping (joined letters). `uharfbuzz` and `freetype-py` do this for video
+  frames and PDFs on every operating system; they are installed with the project.
+
+## Classroom tools
+
+**Classes and share links.** A teacher creates a class (Classes page) and gets a share link, a QR
+code and a 6-letter join code. Students sign in as a student with any email, open the link (or
+type the code) and join. Inside the class the teacher shares lessons, picture videos and live
+quizzes, and sets assignments. Students only ever get a lesson's slides and video, never the
+teacher's guide. Joining can be paused, the link replaced, and students removed.
+
+**Live QR quiz.** On Live quizzes, the AI writes questions on a topic in any language, or they are
+taken from a lesson's quiz, or typed in. The teacher checks and edits them, then opens the quiz
+and shows the QR code (full-screen for a projector). Students scan it and answer on their phones
+at `/q/<code>` with only their name - no sign-in. Options are shuffled per phone, answers are
+checked on the server, and the right answers with explanations appear after submitting. The
+teacher's screen shows answers arriving, the percentage right per question, the most common wrong
+answer, and a ranking (names can be hidden), with a CSV of results.
+
+**AI grading.** Two ways in:
+- *Grade answers* page: upload answer sheets (photos, scanned PDFs, Word or text), one file per
+  student or "Name page 1.jpg", "Name page 2.jpg" for several pages.
+- *Assignments* in a class: students submit typed answers or photos; the teacher clicks "Mark all
+  with AI".
+One marking scheme is fixed for the batch (the teacher's, or one drafted by AI from the question
+and model answer), so every student is marked the same way. Each answer gets marks per criterion,
+feedback, strengths and points to improve; handwriting is read and shown so the teacher can check
+it; unclear answers are flagged. The teacher can change any mark (kept even if AI marks again) and
+chooses when to release marks to students. Output: a CSV marks sheet and a Word file with one
+feedback page per student.
+
+**Maths from a photo.** *Solve maths* (students and teachers): a photo of handwritten or printed
+maths becomes clean equations (shown as MathML, copyable as LaTeX), a step-by-step solution in the
+chosen language, the final answer, a check of the student's own working, and two practice problems.
+
+Phones must be able to reach the app for quizzes and class links: set `PUBLIC_APP_URL` (see
+`.env.example`).
+
 ## API summary
 
-- `POST /api/auth/request-otp`, `POST /api/auth/verify`, `POST /api/auth/logout`
-- `POST /api/documents`, `GET /api/documents`
+- `POST /api/auth/request-otp`, `POST /api/auth/verify` (body includes `portal`: student, teacher or
+  researcher), `POST /api/auth/logout`
+- `POST /api/documents`, `GET /api/documents` (teacher and researcher accounts)
 - `POST /api/agents/teaching` — enqueue a lesson job
 - `POST /api/agents/research` — enqueue a manuscript review (upload the paper first)
-- `GET /api/jobs`, `GET /api/jobs/{job_id}`, `GET /api/artifacts/{id}`
+- `POST /api/agents/image-explainer` — student picture video (multipart: `image`, `prompt`, `mode`
+  camera or motion, `length` short, standard or detailed); `GET /api/images/{id}` returns the picture
+- `POST /api/agents/equation` — maths photo (multipart: `image`, `prompt`, `language`)
+- `POST /api/agents/grading` — mark uploaded answer sheets (multipart: `question`, `model_answer`,
+  `rubric`, `max_marks`, `language`, `files`)
+- Classes: `POST/GET /api/classes`, `GET/PATCH /api/classes/{id}`, `POST /api/classes/{id}/new-link`,
+  `GET /api/classes/{id}/qr.png`, `POST /api/classes/join`, `POST /api/classes/{id}/shares`,
+  `POST /api/classes/{id}/assignments`
+- Quizzes: `POST/GET /api/quizzes`, `GET/PATCH/DELETE /api/quizzes/{id}`,
+  `POST /api/quizzes/{id}/open|close|restart`, `GET /api/quizzes/{id}/qr.png`,
+  `GET /api/quizzes/{id}/results.csv`; phones: `GET /api/play/{code}`, `POST /api/play/{code}/join`,
+  `POST /api/play/{code}/submit`
+- Assignments: `GET/PATCH /api/assignments/{id}`, `POST /api/assignments/{id}/submit` (students),
+  `POST /api/assignments/{id}/grade`, `PUT /api/submissions/{id}/grade`
+- `GET /api/jobs`, `GET /api/jobs/{job_id}`, `GET /api/artifacts/{id}` (`?inline=true` to play a
+  video in the page)
 - `GET /health`
 
 Interactive API documentation is available at `/docs`.

@@ -1,5 +1,7 @@
+import contextvars
 import json
 import re
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from html import escape
@@ -28,6 +30,9 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+
+from app.core import labels, languages
+from app.core.labels import T, fmt
 
 NAVY = "12243F"
 CYAN = "22A6B6"
@@ -154,9 +159,42 @@ def _contains_math(text: Any) -> bool:
     return bool(_MATH_CHARACTERS.search(_plain_text(text)))
 
 
+def _set_script_fonts(fonts) -> None:
+    """Word picks the complex-script (w:cs) or East Asian font for non-Latin letters."""
+    script = languages.current_script()
+    name = languages.office_font(script)
+    if script == "latin" or not name:
+        return
+    fonts.set(qn("w:cs"), name)
+    if languages.is_east_asian(script):
+        fonts.set(qn("w:eastAsia"), name)
+
+
+def _register_script_pdf_fonts(script: str) -> tuple[str, str] | None:
+    """Embed a font for the lesson's script (with English letters) and turn on shaping."""
+    regular_path = languages.font_file(script, False)
+    if regular_path is None:
+        return None
+    bold_path = languages.font_file(script, True) or regular_path
+    regular, bold = f"DocScript-{script}", f"DocScript-{script}-Bold"
+    if regular not in pdfmetrics.getRegisteredFontNames():
+        try:
+            pdfmetrics.registerFont(TTFont(regular, regular_path))
+            pdfmetrics.registerFont(TTFont(bold, bold_path))
+            pdfmetrics.registerFontFamily(regular, normal=regular, bold=bold, italic=regular, boldItalic=bold)
+        except TTFError:
+            return None
+    return regular, bold
+
+
 def _register_pdf_fonts() -> tuple[str, str]:
     """Register an embedded font that actually contains our mathematical glyphs."""
     global _PDF_FONT_REGULAR, _PDF_FONT_BOLD
+    script = languages.current_script()
+    if script != "latin":
+        names = _register_script_pdf_fonts(script)
+        if names:
+            return names
     if _PDF_FONT_REGULAR != "Helvetica":
         return _PDF_FONT_REGULAR, _PDF_FONT_BOLD
 
@@ -232,15 +270,18 @@ def _humanize(value: str) -> str:
 
 def _safe_title(value: Any) -> str:
     text = _plain_text(value, "output")
-    return "".join(c if c.isalnum() else "-" for c in text).strip("-")[:60] or "output"
+    # Keep letters and vowel signs of every script (Hindi, Bengali...); everything else becomes "-".
+    kept = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") else "-" for c in text)
+    return re.sub(r"-{2,}", "-", kept).strip("-")[:60] or "output"
 
 
 # Running header on every DOCX/PDF page: these are the teacher's private copy.
-REFERENCE_LABEL = "TEACHER'S GUIDE - CONTAINS ANSWER KEYS"
+REFERENCE_LABEL = "TEACHER'S GUIDE - CONTAINS ANSWER KEYS"  # T("TEACHER'S GUIDE - CONTAINS ANSWER KEYS")
 REFERENCE_NOTE = (
     "This is the teacher's copy. It has the answer keys, model answers, timings and teaching "
     "notes, so keep it for your own use. Share the slides and the video with students."
 )
+# T("This is the teacher's copy. It has the answer keys, model answers, timings and teaching notes, so keep it for your own use. Share the slides and the video with students.")
 SUPPORTED_AGENT_TYPES = ("teaching", "research")
 
 
@@ -286,12 +327,15 @@ def create_artifacts(
     )
     # Each exporter writes a different file and has no shared mutable document state. Running
     # them together shortens the post-generation wait without changing any output format.
-    with ThreadPoolExecutor(max_workers=len(builders), thread_name_prefix="artifact") as executor:
-        futures = [
-            executor.submit(builder, result, destination, author=author)
-            for builder, destination in builders
-        ]
-        generated = [future.result() for future in futures]
+    # The lesson language picks fonts that cover its script in every file.
+    sample = " ".join(str(result.get(key) or "") for key in ("title", "summary"))
+    with languages.using_language(result.get("language"), sample), labels.using_labels(result.get("language")):
+        with ThreadPoolExecutor(max_workers=len(builders), thread_name_prefix="artifact") as executor:
+            futures = [
+                executor.submit(contextvars.copy_context().run, builder, result, destination, author=author)
+                for builder, destination in builders
+            ]
+            generated = [future.result() for future in futures]
     return [json_path, *generated]
 
 
@@ -306,6 +350,7 @@ def _set_docx_font(run, *, size: float, color: str = INK, bold: bool = False) ->
     fonts = run._element.get_or_add_rPr().rFonts
     for attribute in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
         fonts.set(qn(attribute), font_name)
+    _set_script_fonts(fonts)
     run.font.size = Pt(size)
     run.font.color.rgb = _color(color)
     run.bold = bold
@@ -381,6 +426,7 @@ def _configure_docx(doc: Document, title: str, *, author: str = "") -> None:
     normal.font.name = "Arial"
     normal._element.rPr.rFonts.set(qn("w:ascii"), "Arial")
     normal._element.rPr.rFonts.set(qn("w:hAnsi"), "Arial")
+    _set_script_fonts(normal._element.rPr.rFonts)
     normal.font.size = Pt(10.5)
     normal.font.color.rgb = _color(INK)
     normal.paragraph_format.space_after = Pt(6)
@@ -397,6 +443,7 @@ def _configure_docx(doc: Document, title: str, *, author: str = "") -> None:
         style.font.name = "Arial"
         style._element.rPr.rFonts.set(qn("w:ascii"), "Arial")
         style._element.rPr.rFonts.set(qn("w:hAnsi"), "Arial")
+        _set_script_fonts(style._element.rPr.rFonts)
         style.font.size = Pt(size)
         style.font.color.rgb = _color(color)
         style.font.bold = style_name != "Subtitle"
@@ -405,7 +452,7 @@ def _configure_docx(doc: Document, title: str, *, author: str = "") -> None:
         style.paragraph_format.keep_with_next = True
 
     header = section.header.paragraphs[0]
-    header.text = REFERENCE_LABEL
+    header.text = T(REFERENCE_LABEL)
     _set_docx_font(header.runs[0], size=8.5, color=MUTED, bold=True)
     footer = section.footer.paragraphs[0]
     _add_page_number(footer)
@@ -422,11 +469,11 @@ def _configure_docx(doc: Document, title: str, *, author: str = "") -> None:
 
 
 def _add_docx_cover(doc: Document, result: dict) -> None:
-    title = _plain_text(result.get("title"), "Untitled")
+    title = _plain_text(result.get("title"), T("Untitled"))
     kicker = doc.add_paragraph()
     kicker.paragraph_format.space_before = Pt(22)
     kicker.paragraph_format.space_after = Pt(10)
-    run = kicker.add_run("TEACHER'S GUIDE")
+    run = kicker.add_run(T("TEACHER'S GUIDE"))
     _set_docx_font(run, size=9, color=CYAN, bold=True)
 
     title_p = doc.add_paragraph(style="Title")
@@ -437,16 +484,16 @@ def _add_docx_cover(doc: Document, result: dict) -> None:
     p = doc.add_paragraph()
     p.paragraph_format.space_before = Pt(8)
     p.paragraph_format.space_after = Pt(12)
-    label = p.add_run("Teacher's copy: ")
+    label = p.add_run(T("Teacher's copy: "))
     _set_docx_font(label, size=9.5, color="000000", bold=True)
-    body = p.add_run(REFERENCE_NOTE)
+    body = p.add_run(T(REFERENCE_NOTE))
     _set_docx_font(body, size=9.5, color=INK)
 
 
 def _cover_subtitle(result: dict) -> str:
     parts = [
         _document_subject(result),
-        "Teacher's guide",
+        T("Teacher's guide"),
         datetime.now(UTC).strftime("%d %B %Y"),
     ]
     return " - ".join(part for part in parts if part)
@@ -519,7 +566,7 @@ def _add_docx_table(doc: Document, headers: list[str], rows: list[list[Any]], wi
 
 def _create_docx(result: dict, path: Path, *, author: str = "") -> Path:
     doc = Document()
-    title = _plain_text(result.get("title"), "Untitled")
+    title = _plain_text(result.get("title"), T("Untitled"))
     _configure_docx(doc, title, author=author)
     doc.core_properties.subject = _document_subject(result)
     _add_docx_cover(doc, result)
@@ -530,47 +577,47 @@ def _create_docx(result: dict, path: Path, *, author: str = "") -> Path:
 
 def _render_teaching_docx(doc: Document, result: dict) -> None:
     overview = result.get("overview") if isinstance(result.get("overview"), dict) else {}
-    doc.add_heading("Session at a Glance", level=1)
+    doc.add_heading(T("Session at a Glance"), level=1)
     _add_docx_table(
         doc,
-        ["Course", "Audience", "Duration", "Level"],
+        [T("Course"), T("Audience"), T("Duration"), T("Level")],
         [
             [
                 overview.get("course", "General"),
                 overview.get("audience", "University students"),
-                f"{overview.get('duration_minutes', '')} minutes",
+                fmt("{minutes} minutes", minutes=overview.get('duration_minutes', '')),
                 overview.get("difficulty", "Intermediate"),
             ]
         ],
         [1.7, 2.0, 1.3, 1.7],
     )
-    _add_docx_callout(doc, "Lesson purpose", overview.get("lesson_purpose"))
+    _add_docx_callout(doc, T("Lesson purpose"), overview.get("lesson_purpose"))
 
     prerequisites = _as_list(overview.get("prerequisite_knowledge"))
     if prerequisites:
-        doc.add_heading("Prerequisite Knowledge", level=2)
+        doc.add_heading(T("Prerequisite Knowledge"), level=2)
         for item in prerequisites:
             _add_docx_bullet(doc, item)
 
     formulas = _as_list(overview.get("core_formulas"))
     if formulas:
-        doc.add_heading("Core Formula Sheet", level=2)
+        doc.add_heading(T("Core Formula Sheet"), level=2)
         _add_docx_table(
             doc,
-            ["Concept and Formula"],
+            [T("Concept and Formula")],
             [[item] for item in formulas],
             [6.7],
         )
 
     objectives = _as_list(result.get("learning_objectives"))
     if objectives:
-        doc.add_heading("Learning Objectives", level=1)
+        doc.add_heading(T("Learning Objectives"), level=1)
         for item in objectives:
             _add_docx_number(doc, _objective_reference(item))
 
     sections = _as_list(result.get("lecture_sections"))
     if sections:
-        doc.add_heading("Session Plan", level=1)
+        doc.add_heading(T("Session Plan"), level=1)
         plan_rows = []
         for section in sections:
             if not isinstance(section, dict):
@@ -588,23 +635,23 @@ def _render_teaching_docx(doc: Document, result: dict) -> None:
                 focus = _plain_text(content)
             plan_rows.append(
                 [
-                    f"{section.get('minutes', '')} min",
-                    section.get("title", "Lecture Section"),
+                    fmt("{minutes} min", minutes=section.get('minutes', '')),
+                    section.get("title", T("Lecture Section")),
                     focus[:260],
                 ]
             )
-        _add_docx_table(doc, ["Time", "Section", "Teaching Focus"], plan_rows, [0.8, 2.35, 3.55])
+        _add_docx_table(doc, [T("Time"), T("Section"), T("Teaching Focus")], plan_rows, [0.8, 2.35, 3.55])
 
         doc.add_page_break()
-        doc.add_heading("Detailed Lecture Notes", level=1)
+        doc.add_heading(T("Detailed Lecture Notes"), level=1)
         for section in sections:
             if not isinstance(section, dict):
-                doc.add_heading("Lecture Section", level=2)
+                doc.add_heading(T("Lecture Section"), level=2)
                 _add_docx_bullet(doc, section)
                 continue
             minutes = section.get("minutes")
-            suffix = f"  |  {minutes} minutes" if minutes else ""
-            doc.add_heading(_plain_text(section.get("title"), "Lecture Section") + suffix, level=2)
+            suffix = "  |  " + fmt("{minutes} minutes", minutes=minutes) if minutes else ""
+            doc.add_heading(_plain_text(section.get("title"), T("Lecture Section")) + suffix, level=2)
             _render_teaching_section_docx(doc, section.get("content", {}))
 
     _render_teaching_assessment_docx(doc, result)
@@ -612,15 +659,15 @@ def _render_teaching_docx(doc: Document, result: dict) -> None:
     case_study = result.get("case_study")
     if isinstance(case_study, dict) and case_study:
         doc.add_page_break()
-        doc.add_heading("Case Study", level=1)
-        doc.add_heading(_plain_text(case_study.get("title"), "Applied Case"), level=2)
-        _add_docx_callout(doc, "Scenario", case_study.get("scenario"), "EEF3FA")
+        doc.add_heading(T("Case Study"), level=1)
+        doc.add_heading(_plain_text(case_study.get("title"), T("Applied Case")), level=2)
+        _add_docx_callout(doc, T("Scenario"), case_study.get("scenario"), "EEF3FA")
         questions = _as_list(case_study.get("questions"))
         if questions:
-            doc.add_heading("Case Questions", level=3)
+            doc.add_heading(T("Case Questions"), level=3)
             for question in questions:
                 _add_docx_number(doc, question)
-        _add_docx_callout(doc, "Teaching notes", case_study.get("teaching_notes"), "F3F0FB")
+        _add_docx_callout(doc, T("Teaching notes"), case_study.get("teaching_notes"), "F3F0FB")
 
     _render_sources_docx(doc, result)
     _render_quality_notes_docx(doc, result)
@@ -631,19 +678,19 @@ def _render_teaching_section_docx(doc: Document, content: Any) -> None:
         for item in _as_list(content):
             _add_docx_bullet(doc, item)
         return
-    _add_docx_labelled(doc, "Explanation", content.get("explanation"))
+    _add_docx_labelled(doc, T("Explanation"), content.get("explanation"))
     key_points = _as_list(content.get("key_points"))
     if key_points:
-        doc.add_heading("Key Points", level=3)
+        doc.add_heading(T("Key Points"), level=3)
         for point in key_points:
             _add_docx_bullet(doc, point)
     for label, key, fill in (
-        ("Classroom activity", "classroom_activity", "EAF7F8"),
-        ("Concept check", "concept_check", "EEF3FA"),
-        ("Mini discussion", "mini_discussion", "F3F0FB"),
-        ("Teaching tip", "teaching_tip", "FFF7E7"),
-        ("Closing prompt", "closing_prompt", "EEF3FA"),
-        ("Expected answer", "expected_answer", "EAF6F0"),
+        (T("Classroom activity"), "classroom_activity", "EAF7F8"),
+        (T("Concept check"), "concept_check", "EEF3FA"),
+        (T("Mini discussion"), "mini_discussion", "F3F0FB"),
+        (T("Teaching tip"), "teaching_tip", "FFF7E7"),
+        (T("Closing prompt"), "closing_prompt", "EEF3FA"),
+        (T("Expected answer"), "expected_answer", "EAF6F0"),
     ):
         _add_docx_callout(doc, label, content.get(key), fill)
     for key in ("worked_example", "worked_examples"):
@@ -651,18 +698,18 @@ def _render_teaching_section_docx(doc: Document, content: Any) -> None:
         for index, example in enumerate(examples, start=1):
             if isinstance(example, dict):
                 doc.add_heading(f"Worked Example {index}", level=3)
-                _add_docx_labelled(doc, "Problem", example.get("problem"))
-                _add_docx_callout(doc, "Solution", example.get("solution"), "EAF6F0")
+                _add_docx_labelled(doc, T("Problem"), example.get("problem"))
+                _add_docx_callout(doc, T("Solution"), example.get("solution"), "EAF6F0")
             elif example:
-                _add_docx_callout(doc, "Worked example", example)
+                _add_docx_callout(doc, T("Worked example"), example)
     board_work = _as_list(content.get("board_work"))
     if board_work:
-        doc.add_heading("Board / Slide Work", level=3)
+        doc.add_heading(T("Board / Slide Work"), level=3)
         for item in board_work:
             _add_docx_bullet(doc, item)
     common_errors = _as_list(content.get("common_errors"))
     if common_errors:
-        doc.add_heading("Common Errors to Address", level=3)
+        doc.add_heading(T("Common Errors to Address"), level=3)
         for item in common_errors:
             _add_docx_bullet(doc, item)
     source_refs = _as_list(content.get("source_refs"))
@@ -670,7 +717,7 @@ def _render_teaching_section_docx(doc: Document, content: Any) -> None:
         p = doc.add_paragraph()
         p.paragraph_format.space_after = Pt(8)
         run = p.add_run(
-            "Source references: " + "; ".join(_plain_text(item) for item in source_refs)
+            T("Source references: ") + "; ".join(_plain_text(item) for item in source_refs)
         )
         _set_docx_font(run, size=8.5, color=MUTED)
 
@@ -684,10 +731,10 @@ def _render_teaching_assessment_docx(doc: Document, result: dict) -> None:
     viva = _as_list(result.get("viva_questions"))
     if any((mcqs, assignments, numerical, bloom, discussion, viva)):
         doc.add_page_break()
-        doc.add_heading("Assessment and Engagement Toolkit", level=1)
+        doc.add_heading(T("Assessment and Engagement Toolkit"), level=1)
 
     if mcqs:
-        doc.add_heading("Multiple-Choice Questions", level=2)
+        doc.add_heading(T("Multiple-Choice Questions"), level=2)
         for index, item in enumerate(mcqs, start=1):
             if not isinstance(item, dict):
                 _add_docx_number(doc, item)
@@ -705,31 +752,31 @@ def _render_teaching_assessment_docx(doc: Document, result: dict) -> None:
                 )
             _add_docx_callout(
                 doc,
-                "Answer key and rationale",
+                T("Answer key and rationale"),
                 _mcq_answer_key(item),
                 "EAF6F0",
             )
 
     if numerical:
-        doc.add_heading("Numerical Problems", level=2)
+        doc.add_heading(T("Numerical Problems"), level=2)
         for index, item in enumerate(numerical, start=1):
             if isinstance(item, dict):
                 doc.add_heading(f"Problem {index}", level=3)
-                _add_docx_labelled(doc, "Question", item.get("problem"))
+                _add_docx_labelled(doc, T("Question"), item.get("problem"))
                 if item.get("given"):
-                    _add_docx_labelled(doc, "Given", item.get("given"))
+                    _add_docx_labelled(doc, T("Given"), item.get("given"))
                 steps = item.get("solution_steps") or item.get("solution")
-                _add_docx_labelled(doc, "Solution steps", steps)
-                _add_docx_labelled(doc, "Final answer", item.get("final_answer"))
+                _add_docx_labelled(doc, T("Solution steps"), steps)
+                _add_docx_labelled(doc, T("Final answer"), item.get("final_answer"))
             else:
                 _add_docx_number(doc, item)
 
     if assignments:
-        doc.add_heading("Assignments", level=2)
+        doc.add_heading(T("Assignments"), level=2)
         for item in assignments:
             if isinstance(item, dict):
-                doc.add_heading(_plain_text(item.get("title"), "Assignment"), level=3)
-                _add_docx_callout(doc, "Brief", item.get("prompt"), "EEF3FA")
+                doc.add_heading(_plain_text(item.get("title"), T("Assignment")), level=3)
+                _add_docx_callout(doc, T("Brief"), item.get("prompt"), "EEF3FA")
                 deliverables = _as_list(item.get("deliverables"))
                 if deliverables:
                     doc.add_paragraph("Deliverables", style="Heading 3")
@@ -752,7 +799,7 @@ def _render_teaching_assessment_docx(doc: Document, result: dict) -> None:
                     doc.add_paragraph("Assessment criteria", style="Heading 3")
                     _add_docx_table(
                         doc,
-                        ["Criterion", "Weight", "Performance description"],
+                        [T("Criterion"), T("Weight"), T("Performance description")],
                         rows,
                         [1.6, 0.8, 4.3],
                     )
@@ -766,21 +813,21 @@ def _render_teaching_assessment_docx(doc: Document, result: dict) -> None:
                 rows.append([item.get("objective"), item.get("level"), item.get("assessment")])
             else:
                 rows.append([item, "", ""])
-        doc.add_heading("Bloom's Taxonomy Mapping", level=2)
+        doc.add_heading(T("Bloom's Taxonomy Mapping"), level=2)
         _add_docx_table(
             doc,
-            ["Learning Objective", "Bloom Level", "Assessment"],
+            [T("Learning Objective"), T("Bloom Level"), T("Assessment")],
             rows,
             [2.5, 1.2, 3.0],
         )
 
     if discussion:
-        doc.add_heading("Discussion Questions", level=2)
+        doc.add_heading(T("Discussion Questions"), level=2)
         for item in discussion:
             _add_docx_number(doc, item)
 
     if viva:
-        doc.add_heading("Viva Questions and Expected Answers", level=2)
+        doc.add_heading(T("Viva Questions and Expected Answers"), level=2)
         rows = []
         for item in viva:
             if isinstance(item, dict):
@@ -795,7 +842,7 @@ def _render_teaching_assessment_docx(doc: Document, result: dict) -> None:
                 rows.append([item, "", ""])
         _add_docx_table(
             doc,
-            ["Question", "Expected Answer / Talking Points", "Level"],
+            [T("Question"), T("Expected Answer / Talking Points"), T("Level")],
             rows,
             [2.7, 3.0, 1.0],
         )
@@ -811,10 +858,10 @@ def _render_sources_docx(doc: Document, result: dict) -> None:
     if not sources and not evidence:
         return
     doc.add_page_break()
-    doc.add_heading("Sources and Further Reading", level=1)
+    doc.add_heading(T("Sources and Further Reading"), level=1)
     for item in sources:
         if isinstance(item, dict):
-            title = _plain_text(item.get("title"), "Source")
+            title = _plain_text(item.get("title"), T("Source"))
             year = _plain_text(item.get("year"))
             url = _plain_text(item.get("url"))
             text = title + (f" ({year})" if year else "") + (f"\n{url}" if url else "")
@@ -822,21 +869,21 @@ def _render_sources_docx(doc: Document, result: dict) -> None:
             text = _plain_text(item)
         _add_docx_number(doc, text)
     if evidence:
-        doc.add_heading("Evidence Base Named in the Teaching Plan", level=2)
+        doc.add_heading(T("Evidence Base Named in the Teaching Plan"), level=2)
         for item in _as_list(evidence):
             _add_docx_bullet(doc, item)
 
 
 # Preparation notes keep every review item but read like an ordinary planning checklist.
 _NOTE_SECTIONS = (
-    ("Check these points against your sources", "unverified_claims"),
-    ("Look at these first", "review_priorities"),
-    ("Limits of this material", "limitations"),
+    (T("Check these points against your sources"), "unverified_claims"),
+    (T("Look at these first"), "review_priorities"),
+    (T("Limits of this material"), "limitations"),
 )
 
 
 def _notes_heading(result: dict) -> str:
-    return "Before You Teach"
+    return T("Before You Teach")
 
 
 def _render_quality_notes_docx(doc: Document, result: dict) -> None:
@@ -858,6 +905,14 @@ def _render_quality_notes_docx(doc: Document, result: dict) -> None:
 
 
 def _pdf_styles():
+    styles = _pdf_style_sheet()
+    if languages.current_script() in languages.COMPLEX_SCRIPTS:
+        for style in styles.values():
+            style.shaping = 1  # join letters and vowel signs (needs uharfbuzz)
+    return styles
+
+
+def _pdf_style_sheet():
     regular_font, bold_font = _register_pdf_fonts()
     base = getSampleStyleSheet()
     return {
@@ -999,16 +1054,18 @@ def _pdf_table(story: list, headers: list[str], rows: list[list[Any]], widths: l
 def _pdf_page(canvas, doc):
     canvas.saveState()
     width, height = LETTER
-    canvas.setFont(_PDF_FONT_BOLD, 7.5)
+    regular, bold = _register_pdf_fonts()
+    shaping = languages.current_script() in languages.COMPLEX_SCRIPTS
+    canvas.setFont(bold, 7.5)
     canvas.setFillColor(colors.HexColor(f"#{MUTED}"))
-    canvas.drawString(0.82 * inch, height - 0.35 * inch, REFERENCE_LABEL)
-    canvas.setFont(_PDF_FONT_REGULAR, 8)
-    canvas.drawRightString(width - 0.82 * inch, 0.38 * inch, f"Page {doc.page}")
+    canvas.drawString(0.82 * inch, height - 0.35 * inch, T(REFERENCE_LABEL), shaping=shaping)
+    canvas.setFont(regular, 8)
+    canvas.drawRightString(width - 0.82 * inch, 0.38 * inch, fmt("Page {number}", number=doc.page), shaping=shaping)
     canvas.restoreState()
 
 
 def _create_pdf(result: dict, path: Path, *, author: str = "") -> Path:
-    title = _plain_text(result.get("title"), "Untitled")
+    title = _plain_text(result.get("title"), T("Untitled"))
     styles = _pdf_styles()
     story = [
         Spacer(1, 0.2 * inch),
@@ -1017,8 +1074,8 @@ def _create_pdf(result: dict, path: Path, *, author: str = "") -> Path:
     ]
     _pdf_callout(
         story,
-        "Teacher's copy",
-        REFERENCE_NOTE,
+        T("Teacher's copy"),
+        T(REFERENCE_NOTE),
         styles,
         "EAF2FB",
     )
@@ -1047,30 +1104,30 @@ def _create_pdf(result: dict, path: Path, *, author: str = "") -> Path:
 
 def _render_teaching_pdf(story: list, result: dict, styles) -> None:
     overview = result.get("overview") if isinstance(result.get("overview"), dict) else {}
-    story.append(_pdf_paragraph("Session at a Glance", styles["h1"]))
+    story.append(_pdf_paragraph(T("Session at a Glance"), styles["h1"]))
     _pdf_table(
         story,
-        ["Course", "Audience", "Duration", "Level"],
+        [T("Course"), T("Audience"), T("Duration"), T("Level")],
         [
             [
                 overview.get("course"),
                 overview.get("audience"),
-                f"{overview.get('duration_minutes', '')} minutes",
+                fmt("{minutes} minutes", minutes=overview.get('duration_minutes', '')),
                 overview.get("difficulty"),
             ]
         ],
         [1.6, 2.0, 1.35, 1.75],
         styles,
     )
-    _pdf_callout(story, "Lesson purpose", overview.get("lesson_purpose"), styles, "EEF3FA")
+    _pdf_callout(story, T("Lesson purpose"), overview.get("lesson_purpose"), styles, "EEF3FA")
     if overview.get("prerequisite_knowledge"):
-        story.append(_pdf_paragraph("Prerequisite Knowledge", styles["h2"]))
+        story.append(_pdf_paragraph(T("Prerequisite Knowledge"), styles["h2"]))
         _pdf_bullets(story, overview.get("prerequisite_knowledge"), styles)
     if overview.get("core_formulas"):
-        story.append(_pdf_paragraph("Core Formula Sheet", styles["h2"]))
+        story.append(_pdf_paragraph(T("Core Formula Sheet"), styles["h2"]))
         _pdf_table(
             story,
-            ["Concept and Formula"],
+            [T("Concept and Formula")],
             [[item] for item in _as_list(overview.get("core_formulas"))],
             [6.7],
             styles,
@@ -1078,7 +1135,7 @@ def _render_teaching_pdf(story: list, result: dict, styles) -> None:
 
     objectives = _as_list(result.get("learning_objectives"))
     if objectives:
-        story.append(_pdf_paragraph("Learning Objectives", styles["h1"]))
+        story.append(_pdf_paragraph(T("Learning Objectives"), styles["h1"]))
         for index, item in enumerate(objectives, start=1):
             story.append(
                 Paragraph(f"{index}. {escape(_objective_reference(item))}", styles["bullet"])
@@ -1086,7 +1143,7 @@ def _render_teaching_pdf(story: list, result: dict, styles) -> None:
 
     sections = _as_list(result.get("lecture_sections"))
     if sections:
-        story.append(_pdf_paragraph("Session Plan", styles["h1"]))
+        story.append(_pdf_paragraph(T("Session Plan"), styles["h1"]))
         rows = []
         for section in sections:
             if isinstance(section, dict):
@@ -1094,20 +1151,20 @@ def _render_teaching_pdf(story: list, result: dict, styles) -> None:
                 focus = content.get("key_points") if isinstance(content, dict) else content
                 rows.append(
                     [
-                        f"{section.get('minutes', '')} min",
+                        fmt("{minutes} min", minutes=section.get('minutes', '')),
                         section.get("title"),
                         _plain_text(focus)[:250],
                     ]
                 )
-        _pdf_table(story, ["Time", "Section", "Teaching Focus"], rows, [0.75, 2.3, 3.65], styles)
-        story.extend([PageBreak(), _pdf_paragraph("Detailed Lecture Notes", styles["h1"])])
+        _pdf_table(story, [T("Time"), T("Section"), T("Teaching Focus")], rows, [0.75, 2.3, 3.65], styles)
+        story.extend([PageBreak(), _pdf_paragraph(T("Detailed Lecture Notes"), styles["h1"])])
         for section in sections:
             if not isinstance(section, dict):
                 continue
             story.append(
                 _pdf_paragraph(
                     _plain_text(section.get("title"))
-                    + (f" - {section.get('minutes')} minutes" if section.get("minutes") else ""),
+                    + (" - " + fmt("{minutes} minutes", minutes=section.get("minutes")) if section.get("minutes") else ""),
                     styles["h2"],
                 )
             )
@@ -1116,16 +1173,16 @@ def _render_teaching_pdf(story: list, result: dict, styles) -> None:
     _render_teaching_assessment_pdf(story, result, styles)
     case_study = result.get("case_study")
     if isinstance(case_study, dict) and case_study:
-        story.extend([Spacer(1, 10), _pdf_paragraph("Case Study", styles["h1"])])
+        story.extend([Spacer(1, 10), _pdf_paragraph(T("Case Study"), styles["h1"])])
         story.append(_pdf_paragraph(case_study.get("title"), styles["h2"]))
-        _pdf_callout(story, "Scenario", case_study.get("scenario"), styles, "EEF3FA")
+        _pdf_callout(story, T("Scenario"), case_study.get("scenario"), styles, "EEF3FA")
         if case_study.get("questions"):
-            story.append(_pdf_paragraph("Case Questions", styles["h3"]))
+            story.append(_pdf_paragraph(T("Case Questions"), styles["h3"]))
             for index, question in enumerate(_as_list(case_study.get("questions")), start=1):
                 story.append(
                     Paragraph(f"{index}. {escape(_plain_text(question))}", styles["bullet"])
                 )
-        _pdf_callout(story, "Teaching notes", case_study.get("teaching_notes"), styles, "F3F0FB")
+        _pdf_callout(story, T("Teaching notes"), case_study.get("teaching_notes"), styles, "F3F0FB")
     _render_sources_pdf(story, result, styles)
     _render_quality_notes_pdf(story, result, styles)
 
@@ -1135,17 +1192,17 @@ def _render_teaching_section_pdf(story: list, content: Any, styles) -> None:
         _pdf_bullets(story, content, styles)
         return
     if content.get("explanation"):
-        _pdf_callout(story, "Explanation", content.get("explanation"), styles)
+        _pdf_callout(story, T("Explanation"), content.get("explanation"), styles)
     if content.get("key_points"):
-        story.append(_pdf_paragraph("Key Points", styles["h3"]))
+        story.append(_pdf_paragraph(T("Key Points"), styles["h3"]))
         _pdf_bullets(story, content.get("key_points"), styles)
     for label, key, fill in (
-        ("Classroom activity", "classroom_activity", "EAF7F8"),
-        ("Concept check", "concept_check", "EEF3FA"),
-        ("Mini discussion", "mini_discussion", "F3F0FB"),
-        ("Teaching tip", "teaching_tip", "FFF7E7"),
-        ("Closing prompt", "closing_prompt", "EEF3FA"),
-        ("Expected answer", "expected_answer", "EAF6F0"),
+        (T("Classroom activity"), "classroom_activity", "EAF7F8"),
+        (T("Concept check"), "concept_check", "EEF3FA"),
+        (T("Mini discussion"), "mini_discussion", "F3F0FB"),
+        (T("Teaching tip"), "teaching_tip", "FFF7E7"),
+        (T("Closing prompt"), "closing_prompt", "EEF3FA"),
+        (T("Expected answer"), "expected_answer", "EAF6F0"),
     ):
         _pdf_callout(story, label, content.get(key), styles, fill)
     for key in ("worked_example", "worked_examples"):
@@ -1154,28 +1211,28 @@ def _render_teaching_section_pdf(story: list, content: Any, styles) -> None:
                 story.append(_pdf_paragraph(f"Worked Example {index}", styles["h3"]))
                 _pdf_callout(
                     story,
-                    "Problem",
+                    T("Problem"),
                     example.get("problem"),
                     styles,
                     "EEF3FA",
                 )
                 _pdf_callout(
                     story,
-                    "Solution",
+                    T("Solution"),
                     example.get("solution"),
                     styles,
                     "EAF6F0",
                 )
     if content.get("board_work"):
-        story.append(_pdf_paragraph("Board / Slide Work", styles["h3"]))
+        story.append(_pdf_paragraph(T("Board / Slide Work"), styles["h3"]))
         _pdf_bullets(story, content.get("board_work"), styles)
     if content.get("common_errors"):
-        story.append(_pdf_paragraph("Common Errors to Address", styles["h3"]))
+        story.append(_pdf_paragraph(T("Common Errors to Address"), styles["h3"]))
         _pdf_bullets(story, content.get("common_errors"), styles)
     if content.get("source_refs"):
         story.append(
             _pdf_paragraph(
-                "Source references: "
+                T("Source references: ")
                 + "; ".join(map(_plain_text, _as_list(content.get("source_refs")))),
                 styles["small"],
             )
@@ -1195,11 +1252,11 @@ def _render_teaching_assessment_pdf(story: list, result: dict, styles) -> None:
         )
     ):
         story.extend(
-            [PageBreak(), _pdf_paragraph("Assessment and Engagement Toolkit", styles["h1"])]
+            [PageBreak(), _pdf_paragraph(T("Assessment and Engagement Toolkit"), styles["h1"])]
         )
     mcqs = _as_list(result.get("mcqs"))
     if mcqs:
-        story.append(_pdf_paragraph("Multiple-Choice Questions", styles["h2"]))
+        story.append(_pdf_paragraph(T("Multiple-Choice Questions"), styles["h2"]))
         for index, item in enumerate(mcqs, start=1):
             if not isinstance(item, dict):
                 continue
@@ -1215,35 +1272,35 @@ def _render_teaching_assessment_pdf(story: list, result: dict, styles) -> None:
                 )
             _pdf_callout(
                 story,
-                "Answer key and rationale",
+                T("Answer key and rationale"),
                 _mcq_answer_key(item),
                 styles,
                 "EAF6F0",
             )
     numerical = _as_list(result.get("numerical_problems"))
     if numerical:
-        story.append(_pdf_paragraph("Numerical Problems", styles["h2"]))
+        story.append(_pdf_paragraph(T("Numerical Problems"), styles["h2"]))
         for index, item in enumerate(numerical, start=1):
             if isinstance(item, dict):
                 story.append(_pdf_paragraph(f"Problem {index}", styles["h3"]))
-                _pdf_callout(story, "Question", item.get("problem"), styles, "EEF3FA")
-                _pdf_callout(story, "Given", item.get("given"), styles)
+                _pdf_callout(story, T("Question"), item.get("problem"), styles, "EEF3FA")
+                _pdf_callout(story, T("Given"), item.get("given"), styles)
                 _pdf_callout(
                     story,
-                    "Solution steps",
+                    T("Solution steps"),
                     item.get("solution_steps") or item.get("solution"),
                     styles,
                 )
-                _pdf_callout(story, "Final answer", item.get("final_answer"), styles)
+                _pdf_callout(story, T("Final answer"), item.get("final_answer"), styles)
     assignments = _as_list(result.get("assignments"))
     if assignments:
-        story.append(_pdf_paragraph("Assignments", styles["h2"]))
+        story.append(_pdf_paragraph(T("Assignments"), styles["h2"]))
         for item in assignments:
             if isinstance(item, dict):
                 story.append(_pdf_paragraph(item.get("title"), styles["h3"]))
-                _pdf_callout(story, "Brief", item.get("prompt"), styles, "EEF3FA")
+                _pdf_callout(story, T("Brief"), item.get("prompt"), styles, "EEF3FA")
                 if item.get("deliverables"):
-                    story.append(_pdf_paragraph("Deliverables", styles["h3"]))
+                    story.append(_pdf_paragraph(T("Deliverables"), styles["h3"]))
                     _pdf_bullets(story, item.get("deliverables"), styles)
                 rubric_rows = []
                 for criterion in _as_list(item.get("rubric")):
@@ -1260,7 +1317,7 @@ def _render_teaching_assessment_pdf(story: list, result: dict, styles) -> None:
                 if rubric_rows:
                     _pdf_table(
                         story,
-                        ["Criterion", "Weight", "Performance description"],
+                        [T("Criterion"), T("Weight"), T("Performance description")],
                         rubric_rows,
                         [1.6, 0.8, 4.3],
                         styles,
@@ -1272,17 +1329,17 @@ def _render_teaching_assessment_pdf(story: list, result: dict, styles) -> None:
             for item in bloom
             if isinstance(item, dict)
         ]
-        story.append(_pdf_paragraph("Bloom's Taxonomy Mapping", styles["h2"]))
+        story.append(_pdf_paragraph(T("Bloom's Taxonomy Mapping"), styles["h2"]))
         _pdf_table(
             story,
-            ["Learning Objective", "Bloom Level", "Assessment"],
+            [T("Learning Objective"), T("Bloom Level"), T("Assessment")],
             rows,
             [2.5, 1.2, 3.0],
             styles,
         )
     discussion = _as_list(result.get("discussion_questions"))
     if discussion:
-        story.append(_pdf_paragraph("Discussion Questions", styles["h2"]))
+        story.append(_pdf_paragraph(T("Discussion Questions"), styles["h2"]))
         for index, item in enumerate(discussion, start=1):
             story.append(Paragraph(f"{index}. {escape(_plain_text(item))}", styles["bullet"]))
     viva = _as_list(result.get("viva_questions"))
@@ -1299,10 +1356,10 @@ def _render_teaching_assessment_pdf(story: list, result: dict, styles) -> None:
                 )
             else:
                 rows.append([item, "", ""])
-        story.append(_pdf_paragraph("Viva Questions and Expected Answers", styles["h2"]))
+        story.append(_pdf_paragraph(T("Viva Questions and Expected Answers"), styles["h2"]))
         _pdf_table(
             story,
-            ["Question", "Expected Answer / Talking Points", "Level"],
+            [T("Question"), T("Expected Answer / Talking Points"), T("Level")],
             rows,
             [2.7, 3.0, 1.0],
             styles,
@@ -1318,10 +1375,10 @@ def _render_sources_pdf(story: list, result: dict, styles) -> None:
     )
     if not sources and not evidence:
         return
-    story.extend([PageBreak(), _pdf_paragraph("Sources and Further Reading", styles["h1"])])
+    story.extend([PageBreak(), _pdf_paragraph(T("Sources and Further Reading"), styles["h1"])])
     for index, item in enumerate(sources, start=1):
         if isinstance(item, dict):
-            title = _plain_text(item.get("title"), "Source")
+            title = _plain_text(item.get("title"), T("Source"))
             year = _plain_text(item.get("year"))
             url = _plain_text(item.get("url"))
             story.append(
@@ -1335,7 +1392,7 @@ def _render_sources_pdf(story: list, result: dict, styles) -> None:
         else:
             story.append(Paragraph(f"{index}. {escape(_plain_text(item))}", styles["body"]))
     if evidence:
-        story.append(_pdf_paragraph("Evidence Base Named in the Teaching Plan", styles["h2"]))
+        story.append(_pdf_paragraph(T("Evidence Base Named in the Teaching Plan"), styles["h2"]))
         _pdf_bullets(story, evidence, styles)
 
 

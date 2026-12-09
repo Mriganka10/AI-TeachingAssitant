@@ -23,7 +23,9 @@ from app.agents.plain_language import polish_text
 from app.agents.relevance import storyboard_relevance_issues
 from app.artifacts import animations, cinematic, illustrations
 from app.artifacts import captions as caption_tools
+from app.core import labels, languages
 from app.core.config import settings
+from app.core.labels import T
 from app.core.openai_client import create_openai_client
 
 FRAME_WIDTH = 1280
@@ -133,6 +135,21 @@ def create_teaching_video(
     min_minutes: int | None = None,
     max_minutes: int | None = None,
 ) -> Path:
+    """Render a verified 16:9 explainer in the lesson's language (see _create_teaching_video)."""
+    sample = " ".join(_text(result.get(key)) for key in ("title", "summary", "learning_objectives"))
+    with languages.using_language(result.get("language"), sample) as script, labels.using_labels(result.get("language")):
+        if script != "latin" and languages.font_file(script) is None:
+            raise RuntimeError(languages.missing_font_message(script))
+        return _create_teaching_video(result, path, min_minutes=min_minutes, max_minutes=max_minutes)
+
+
+def _create_teaching_video(
+    result: dict,
+    path: Path,
+    *,
+    min_minutes: int | None = None,
+    max_minutes: int | None = None,
+) -> Path:
     """Render a verified 16:9 explainer that stays within the configured duration range."""
     if not settings.video_generation_enabled:
         raise RuntimeError("Video generation is disabled by VIDEO_GENERATION_ENABLED.")
@@ -184,7 +201,7 @@ def create_teaching_video(
                 audio_seconds = _trim_narration_silence(audio)
                 if audio_seconds <= 0.1:
                     raise RuntimeError(f"Narration for scene {index} was empty or unreadable.")
-                narration_words = len(scene.narration.split())
+                narration_words = languages.count_words(scene.narration)
                 slowest_reasonable_seconds = max(60.0, narration_words * 60 / 75)
                 if audio_seconds > slowest_reasonable_seconds:
                     raise RuntimeError(
@@ -202,7 +219,7 @@ def create_teaching_video(
                 minimum_seconds - len(prepared) * 1.0,
             )
             if narration_seconds < minimum_spoken_seconds:
-                narration_words = sum(len(scene.narration.split()) for scene in scenes)
+                narration_words = sum(languages.count_words(scene.narration) for scene in scenes)
                 raise RuntimeError(
                     "The narration service returned audio that is too short for a complete lesson "
                     f"({narration_seconds:.1f}s for {narration_words} words; at least "
@@ -429,7 +446,7 @@ def generate_teaching_video_plan(
     minimum = max(1, min_minutes)
     maximum = max(minimum, max_minutes)
     audience_package = _audience_video_package(result)
-    source_word_count = len(_text(audience_package).split())
+    source_word_count = languages.count_words(_text(audience_package))
     target_minutes = min(maximum, max(minimum, round(2 + source_word_count / 500)))
     minimum_words = max(75, round(minimum * SCRIPT_WORDS_PER_MINUTE * 0.95))
     target_words = target_minutes * SCRIPT_WORDS_PER_MINUTE
@@ -437,9 +454,11 @@ def generate_teaching_video_plan(
     suggested_scene_count = max(3, round(target_words / 110))
 
     client = create_openai_client(api_key=settings.openai_api_key)
+    language = languages.normalize_language(result.get("language"))
     request_payload: dict[str, Any] = {
         "teaching_package": audience_package,
         "video_requirements": {
+            "language": language,
             "minimum_minutes": minimum,
             "target_minutes": target_minutes,
             "maximum_minutes": maximum,
@@ -501,7 +520,7 @@ def _plan_to_scenes(plan: dict) -> list[VideoScene]:
 
     return [
         VideoScene(
-            section=clean(scene.get("section"), "LESSON"),
+            section=clean(scene.get("section"), T("LESSON")),
             title=clean(scene.get("title"), "Key concept"),
             bullets=tuple(polish_text(item) for item in _items(scene.get("bullets"))[:5]),
             narration=clean(scene.get("narration"))[:MAX_TTS_CHARACTERS],
@@ -526,7 +545,9 @@ def _request_video_plan(client, *, instructions: str, payload: dict, maximum_wor
         input=json.dumps(payload, ensure_ascii=False),
         max_output_tokens=max(
             settings.video_script_max_output_tokens,
-            round(maximum_words * 2.4),
+            # Indian and other non-Latin scripts need several times more tokens per word.
+            round(maximum_words * (2.4 if languages.is_english(
+                (payload.get("video_requirements") or {}).get("language")) else 7)),
         ),
         store=False,
         text={
@@ -633,6 +654,7 @@ def _audience_video_package(result: dict) -> dict:
         "lecture_sections": sections,
         "case_study": case_study or {},
         "numerical_problems": numerical,
+        "language": languages.normalize_language(result.get("language")),
         "discussion_questions": result.get("discussion_questions", []),
         "sources": result.get("sources", []),
     }
@@ -643,7 +665,7 @@ def _constrain_plan_narration(plan: Any, *, maximum_words: int) -> Any:
     if not isinstance(plan, dict) or not isinstance(plan.get("scenes"), list):
         return plan
     scenes = plan["scenes"]
-    word_counts = [len(_text(scene.get("narration")).split()) for scene in scenes]
+    word_counts = [languages.count_words(_text(scene.get("narration"))) for scene in scenes]
     overflow = sum(word_counts) - maximum_words
     if overflow <= 0:
         return plan
@@ -662,7 +684,7 @@ def _constrain_plan_narration(plan: Any, *, maximum_words: int) -> Any:
             maximum_words=target_words,
             minimum_words=45,
         )
-        new_count = len(narration.split())
+        new_count = languages.count_words(narration)
         scenes[index]["narration"] = narration
         overflow -= word_counts[index] - new_count
         word_counts[index] = new_count
@@ -690,7 +712,7 @@ def _narration_excerpt(text: str, *, maximum_words: int, minimum_words: int) -> 
     lower_bound = min(minimum_words, maximum_words)
     candidate = words[:maximum_words]
     for position in range(len(candidate) - 1, lower_bound - 2, -1):
-        if re.search(r"[.!?][\"')\]]?$", candidate[position]):
+        if re.search(r"[.!?।॥。！？؟][\"')\]]?$", candidate[position]):
             return " ".join(candidate[: position + 1])
     return " ".join(candidate).rstrip(" ,;:") + "."
 
@@ -711,7 +733,8 @@ Check every scene and fix what fails:
 - Animation descriptions say, step by step and in narration order, what appears and moves.
 - Motion descriptions (the cinematic field) describe calm movement of the same picture only.
 
-Keep these unchanged: the facts (use only the supplied teaching package, add nothing new), the
+Keep these unchanged: the language of every on-screen and spoken field (video_requirements.language),
+the facts (use only the supplied teaching package, add nothing new), the
 number of scenes, each scene's visual_type, the first scene's single short sentence saying the
 voice is AI-generated, and a total narration length inside the requested word range. Do not
 mention the review, AI or how the video was made anywhere else.
@@ -748,8 +771,18 @@ The video must teach, not merely read headings or bullet points. Follow this tea
 Link every scene to the one before it ("Now that you know X, ...") so the video feels like one
 explanation, not a list of facts.
 
-Design this as a multimedia video overview rather than a recorded slide deck. Select the visual type
-that best explains each scene. Use concept maps for relationships, comparisons for contrasts,
+Language: write every narration, title, section, bullet, visual element and takeaway in
+video_requirements.language. Use the words a good teacher of that language would use in class; when a
+technical term is usually said in English, give the English term in brackets after it the first
+time. Keep formulas, symbols, numbers and units as they are. The illustration, animation and
+cinematic fields are instructions for other software: always write those three in English.
+
+Design this as a multimedia video overview rather than a recorded slide deck. Viewers should SEE
+each idea explained: a diagram building up, a picture, a moving animation, a worked example
+written out. Plain bullet scenes (key_points) and text-heavy case_study scenes are the exception:
+use at most one of them for every four scenes, and only when nothing visual fits. Use at least four
+different visual types between the first and last scene. Select the visual type that best explains
+each scene. Use concept maps for relationships, comparisons for contrasts,
 processes or timelines for sequences, cycles for repeating loops, worked examples for applications,
 formula scenes for mathematics, and recap scenes for synthesis. When a lecture section supplies a
 diagram, reuse its type and node labels for that scene. Diagram elements appear on screen one at a
@@ -767,9 +800,11 @@ picture for the title scene. For every other scene, and whenever illustrations_a
 set illustration to an empty string and do not use the illustration visual type.
 
 Animations: when video_requirements.animations_available is true, use the animation visual type
-for ideas that are clearer in motion: a graph being drawn, a formula changing step by step, a
-quantity growing or shrinking, a physical process, or an algorithm moving through its steps. Use
-it in at most maximum_animation_scenes scenes and never for the first or last scene. In the
+for ideas that are clearer in motion, in any subject: a graph being drawn, a formula changing step
+by step, a quantity growing or shrinking, money or goods flowing between parties, a curve shifting
+(for example supply and demand), a timeline filling in, a physical or biological process, or an
+algorithm moving through its steps. Aim for at least two animation scenes when the topic allows,
+at most maximum_animation_scenes, and never for the first or last scene. In the
 animation field, describe what appears and moves on screen, step by step, in the same order as
 the narration, using only facts, numbers and formulas from the teaching package (for example:
 "Draw x and y axes. Plot five data points. Draw a straight line through them. Highlight the
@@ -795,8 +830,8 @@ word range because it controls the final duration. Use the supplied suggested_sc
 target storyboard length and normally keep each scene between 25 and 180 narration words so short
 and long user-selected videos both progress through visible scene changes. The speech provider's
 terms require telling listeners that the voice is synthetic, so the first scene's narration must
-include one short, natural sentence saying the voice is AI-generated. Mention it only once, and do
-not otherwise refer to AI or to how the video was made.
+include one short, natural sentence saying the voice is AI-generated, in the video language.
+Mention it only once, and do not otherwise refer to AI or to how the video was made.
 """
 
 
@@ -823,10 +858,10 @@ def _video_plan_issues(
         narration = _text(scene.get("narration"))
         visual_type = _text(scene.get("visual_type"))
         visual_types.add(visual_type)
-        narration_words += len(narration.split())
+        narration_words += languages.count_words(narration)
         if len(narration) > MAX_TTS_CHARACTERS:
             issues.append(f"Scene {index} narration exceeds the speech-input limit.")
-        if len(narration.split()) < 25:
+        if languages.count_words(narration) < 25:
             issues.append(f"Scene {index} needs a fuller explanation.")
         if not 2 <= len(scene.get("bullets") or []) <= 5:
             issues.append(f"Scene {index} must contain two to five visual bullets.")
@@ -840,6 +875,7 @@ def _video_plan_issues(
             issues.append(f"Scene {index} uses the animation type but does not describe it.")
     if len(visual_types) < 3:
         issues.append("The storyboard must use at least three distinct visual types.")
+    issues.extend(_text_heavy_issues(scenes))
     if scenes and scenes[0].get("visual_type") != "title":
         issues.append("The first scene must use the title visual type.")
     if scenes and scenes[-1].get("visual_type") != "recap":
@@ -860,8 +896,33 @@ def _video_plan_issues(
             f"objective IDs, or professor notes): {found}. Rewrite those parts for students "
             "and a broader audience without these words."
         )
-    if teaching_package is not None:
+    # The word-overlap topic check only works when the lesson and its title share one language.
+    if teaching_package is not None and languages.is_english(teaching_package.get("language")):
         issues.extend(storyboard_relevance_issues(plan, teaching_package))
+    return issues
+
+
+TEXT_HEAVY_TYPES = {"key_points", "case_study"}
+VISUAL_EXPLAINING_TYPES = {
+    "concept_map", "comparison", "process", "timeline", "cycle", "illustration", "animation",
+    "formula", "worked_example",
+}
+
+
+def _text_heavy_issues(scenes: list) -> list[str]:
+    """A video that mostly reads bullet points aloud is a slideshow, not an explainer."""
+    middle = [scene for scene in scenes[1:-1] if isinstance(scene, dict)]
+    if not middle:
+        return []
+    text_heavy = sum(_text(scene.get("visual_type")) in TEXT_HEAVY_TYPES for scene in middle)
+    allowed = max(1, len(middle) // 4)
+    issues = []
+    if text_heavy > allowed:
+        issues.append(
+            f"{text_heavy} scenes use key_points or case_study, but at most {allowed} may. Show "
+            "those ideas as a diagram instead: comparison, process, cycle, timeline, concept_map, "
+            "formula, worked_example, illustration or animation."
+        )
     return issues
 
 
@@ -981,7 +1042,7 @@ def build_teaching_video_scenes(result: dict, *, max_minutes: int = 15) -> list[
     purpose = _text(overview.get("lesson_purpose"), f"An academic overview of {title}.")
     scenes = [
         VideoScene(
-            section="LESSON",
+            section=T("LESSON"),
             title=title,
             bullets=tuple(
                 value
@@ -1002,7 +1063,7 @@ def build_teaching_video_scenes(result: dict, *, max_minutes: int = 15) -> list[
     if objectives:
         scenes.append(
             VideoScene(
-                section="LEARNING ROADMAP",
+                section=T("LEARNING ROADMAP"),
                 title="What you will understand",
                 bullets=tuple(objectives[:6]),
                 narration=(
@@ -1035,7 +1096,7 @@ def build_teaching_video_scenes(result: dict, *, max_minutes: int = 15) -> list[
         if narration:
             scenes.append(
                 VideoScene(
-                    section="KEY CONCEPT",
+                    section=T("KEY CONCEPT"),
                     title=section_title,
                     bullets=bullets,
                     narration=narration,
@@ -1048,7 +1109,7 @@ def build_teaching_video_scenes(result: dict, *, max_minutes: int = 15) -> list[
         questions = _items(case_study.get("questions"))
         scenes.append(
             VideoScene(
-                section="APPLIED CASE",
+                section=T("APPLIED CASE"),
                 title=_text(case_study.get("title"), "Apply the concept"),
                 bullets=tuple(([scenario] if scenario else []) + questions[:4]),
                 narration=" ".join(
@@ -1070,7 +1131,7 @@ def build_teaching_video_scenes(result: dict, *, max_minutes: int = 15) -> list[
         review = objectives[:3]
     scenes.append(
         VideoScene(
-            section="REVIEW",
+            section=T("REVIEW"),
             title="Key takeaways and reflection",
             bullets=tuple(review),
             narration=(
@@ -1085,7 +1146,7 @@ def build_teaching_video_scenes(result: dict, *, max_minutes: int = 15) -> list[
 
 def estimated_video_seconds(scenes: list[VideoScene]) -> float:
     """Return a conservative narration-based duration estimate used by tests and telemetry."""
-    words = sum(len(scene.narration.split()) for scene in scenes)
+    words = sum(languages.count_words(scene.narration) for scene in scenes)
     return max(len(scenes) * 2.0, words / WORDS_PER_MINUTE * 60)
 
 
@@ -1114,13 +1175,15 @@ def _create_narration(text: str, path: Path) -> None:
         return
 
     client = create_openai_client(api_key=settings.openai_api_key)
+    language = languages.current_language()
+    spoken_language = "" if languages.is_english(language) else f" Speak in {language}, with natural native pronunciation."
     with client.audio.speech.with_streaming_response.create(
         model=settings.video_tts_model,
         voice=settings.video_tts_voice,
         input=text[:MAX_TTS_CHARACTERS],
         instructions=(
             "Speak as a clear, calm university lecturer. Use natural pauses around definitions, "
-            "examples, and questions. Read mathematical notation carefully."
+            "examples, and questions. Read mathematical notation carefully." + spoken_language
         ),
         response_format="wav",
         speed=settings.video_tts_speed,
@@ -1137,32 +1200,48 @@ def _create_elevenlabs_narration(text: str, path: Path) -> None:
         f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
         f"?output_format={settings.elevenlabs_output_format}"
     )
-    payload = json.dumps(
-        {
-            "text": text[:MAX_TTS_CHARACTERS],
-            "model_id": settings.elevenlabs_model_id,
-            "voice_settings": {
-                "stability": settings.elevenlabs_stability,
-                "similarity_boost": settings.elevenlabs_similarity_boost,
-                "style": 0.15,
-                "use_speaker_boost": True,
-                "speed": settings.video_tts_speed,
-            },
-        }
-    ).encode("utf-8")
-    request = urllib.request.Request(
-        endpoint,
-        data=payload,
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "audio/mpeg",
-            "xi-api-key": settings.elevenlabs_api_key or "",
-        },
+    model_id = languages.elevenlabs_model(
+        languages.current_language(),
+        default_model=settings.elevenlabs_model_id,
+        other_model=settings.elevenlabs_language_model_id,
     )
+    voice_settings: dict[str, Any] = {
+        "stability": settings.elevenlabs_stability,
+        "similarity_boost": settings.elevenlabs_similarity_boost,
+        "style": 0.15,
+        "use_speaker_boost": True,
+        "speed": settings.video_tts_speed,
+    }
+    if model_id != settings.elevenlabs_model_id:
+        # Newer models accept fewer voice settings; stability steps are 0, 0.5 and 1.
+        voice_settings = {
+            "stability": min((0.0, 0.5, 1.0), key=lambda step: abs(step - settings.elevenlabs_stability)),
+            "similarity_boost": settings.elevenlabs_similarity_boost,
+        }
+
+    def request_audio(body: dict) -> bytes:
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(body).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "audio/mpeg",
+                "xi-api-key": settings.elevenlabs_api_key or "",
+            },
+        )
+        with urllib.request.urlopen(request, timeout=180) as response:
+            return response.read()
+
+    body: dict[str, Any] = {"text": text[:MAX_TTS_CHARACTERS], "model_id": model_id, "voice_settings": voice_settings}
     try:
-        with urllib.request.urlopen(request, timeout=120) as response:
-            encoded_audio = response.read()
+        try:
+            encoded_audio = request_audio(body)
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (400, 422) or model_id == settings.elevenlabs_model_id:
+                raise
+            # Some models refuse particular voice settings: retry with the voice's own settings.
+            encoded_audio = request_audio({key: value for key, value in body.items() if key != "voice_settings"})
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")[-600:]
         raise RuntimeError(f"ElevenLabs narration failed ({exc.code}): {detail}") from exc
@@ -1364,6 +1443,30 @@ def _arrow_head(draw, tip: tuple[float, float], angle: float, *, size: int, fill
     draw.polygon([tip, left, right], fill=fill)
 
 
+def _wrap_units(text: str) -> tuple[list[str], str]:
+    """Words to wrap on; languages written without spaces wrap between characters."""
+    if languages.detect_script(text) in languages.SPACELESS_SCRIPTS and text.count(" ") < len(text) / 12:
+        return [character for character in text if character.strip()], ""
+    return text.split(), " "
+
+
+def _measured_lines(draw, text: str, font, width: float) -> list[str]:
+    """Wrap by measured width (non-Latin scripts, whose letters vary a lot in width)."""
+    units, joiner = _wrap_units(text)
+    lines: list[str] = []
+    current: list[str] = []
+    for unit in units:
+        candidate = joiner.join((*current, unit))
+        if current and draw.textlength(candidate, font=font) > width:
+            lines.append(joiner.join(current))
+            current = [unit]
+        else:
+            current.append(unit)
+    if current:
+        lines.append(joiner.join(current))
+    return lines
+
+
 def _draw_wrapped(
     draw,
     text: str,
@@ -1377,8 +1480,11 @@ def _draw_wrapped(
 ) -> int:
     x1, y1, x2, _ = box
     font = _font(size, bold=bold)
-    average = max(8, int((x2 - x1) / max(8, size * 0.56)))
-    lines = textwrap.wrap(_display_text(text), width=average)[:max_lines]
+    if languages.current_script() != "latin":
+        lines = _measured_lines(draw, _display_text(text), font, x2 - x1)[:max_lines]
+    else:
+        average = max(8, int((x2 - x1) / max(8, size * 0.56)))
+        lines = textwrap.wrap(_display_text(text), width=average)[:max_lines]
     y = y1
     for line in lines:
         draw.text((x1, y), line, font=font, fill=color)
@@ -1660,17 +1766,17 @@ def _draw_centered_wrapped(
     """Fit and centre a short label without clipping it inside a diagram node."""
     x1, y1, x2, y2 = box
     font = _font(size, bold=bold)
-    words = _display_text(text).split()
+    words, joiner = _wrap_units(_display_text(text))
     lines: list[str] = []
     while words and len(lines) < max_lines:
         line_words: list[str] = []
         while words:
-            candidate = " ".join((*line_words, words[0]))
+            candidate = joiner.join((*line_words, words[0]))
             bounds = draw.textbbox((0, 0), candidate, font=font)
             if line_words and bounds[2] - bounds[0] > x2 - x1:
                 break
             line_words.append(words.pop(0))
-        lines.append(" ".join(line_words))
+        lines.append(joiner.join(line_words))
     if words and lines:
         suffix = "…"
         while lines[-1]:
@@ -1697,8 +1803,8 @@ def _draw_example_visual(draw, scene: VideoScene, *, limit: int | None = None) -
         "\n".join(elements[1:]) if len(elements) > 1 else _summary_from_narration(scene.narration)
     )
     panels = (
-        (84, "SITUATION", left_text, "#FFF5E6"),
-        (650, "EXPLANATION", right_text, "#EAF7F2"),
+        (84, T("SITUATION"), left_text, "#FFF5E6"),
+        (650, T("EXPLANATION"), right_text, "#EAF7F2"),
     )
     for position, (left, label, body, fill) in enumerate(panels):
         if not _shown(position, limit):
@@ -1894,7 +2000,7 @@ def _draw_takeaway(draw, takeaway: str) -> None:
     if not text:
         return
     draw.rounded_rectangle((84, 568, 1194, 624), radius=16, fill="#10233F")
-    draw.text((104, 586), "KEY IDEA", font=_font(14, bold=True), fill="#78A9FF")
+    draw.text((104, 586), T("KEY IDEA"), font=_font(14, bold=True), fill="#78A9FF")
     _draw_wrapped(
         draw, text, (205, 581, 1168, 616), size=17, color="#FFFFFF", bold=True, max_lines=1
     )
@@ -1903,6 +2009,9 @@ def _draw_takeaway(draw, takeaway: str) -> None:
 def _font(size: int, *, bold: bool = False):
     from PIL import ImageFont
 
+    if languages.current_script() != "latin":
+        # A lesson in Hindi, Bengali, Tamil... : a font that covers the script, with shaping.
+        return languages.pil_font(size, bold=bold)
     candidates = [
         Path("C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf"),
         Path(
@@ -1971,6 +2080,30 @@ def stage_schedule(
     for step in range(reveal_steps):
         transitions.append((start + step * spacing, fade))
     return selected, transitions
+
+
+CAMERA_ZOOM = 0.045  # how far the slow camera move pushes in or out over one scene
+
+
+def _camera_motion(scene_index: int, duration: float) -> str:
+    """A slow push-in or pull-back with a gentle drift, alternating between scenes.
+
+    Still diagrams then feel filmed rather than shown as slides. The move is small (about 4%) so
+    nothing important leaves the frame; captions are added afterwards and stay still. The
+    perspective filter samples between pixels, so the move is smooth (zoompan would shimmer).
+    """
+    frames = max(2, round(duration * 30))
+    progress = f"(on/{frames})"
+    zoom = f"(1+{CAMERA_ZOOM}*{progress})" if scene_index % 2 else f"(1+{CAMERA_ZOOM}*(1-{progress}))"
+    drift = 1 if scene_index % 4 in (1, 2) else -1
+    left = f"((W-W/{zoom})*(0.5+{0.35 * drift}*({progress}-0.5)))"
+    top = f"((H-H/{zoom})*0.45)"
+    right, bottom = f"{left}+W/{zoom}", f"{top}+H/{zoom}"
+    return (
+        f"perspective=x0='{left}':y0='{top}':x1='{right}':y1='{top}':"
+        f"x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}':interpolation=linear:eval=frame,"
+        "setsar=1"
+    )
 
 
 def _render_segment(
@@ -2085,6 +2218,9 @@ def _render_segment(
             f"enable='gte(t,{clip_start:.3f})'[anim]"
         )
         current = "anim"
+    if settings.video_camera_motion and duration > 2.0:
+        chains.append(f"[{current}]{_camera_motion(scene_index, duration)}[moving]")
+        current = "moving"
     # Captions sit in the strip below the lesson card, each visible only while it is spoken.
     for position, (start, end, _) in enumerate(caption_items):
         stream = len(images) + position

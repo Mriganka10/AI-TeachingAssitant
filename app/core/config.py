@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     video_tts_speed: float = 0.95
     elevenlabs_api_key: str | None = None
     elevenlabs_model_id: str = "eleven_multilingual_v2"
+    # Used for languages Multilingual v2 does not speak (Bengali, Telugu, Marathi, Gujarati...).
+    elevenlabs_language_model_id: str = "eleven_v3"
     elevenlabs_voice_id: str = "JBFqnCBsd6RMkjVDRZzb"
     elevenlabs_output_format: str = "mp3_44100_128"
     elevenlabs_stability: float = 0.55
@@ -51,7 +53,9 @@ class Settings(BaseSettings):
     gemini_image_timeout_seconds: int = 90
     # Phase 2: Manim animations for STEM scenes (needs `pip install .[animations]`).
     video_animations_enabled: bool = True
-    video_max_animations: int = 4
+    video_max_animations: int = 6
+    # Slow push-in or pull-back on every scene, so diagrams feel filmed rather than shown as slides.
+    video_camera_motion: bool = True
     video_animation_render_timeout_seconds: int = 180
     video_animation_repair_attempts: int = 1
     # Phase 3: short Veo motion clips for picture scenes (uses GEMINI_API_KEY; billed per second).
@@ -61,7 +65,43 @@ class Settings(BaseSettings):
     veo_model: str = "veo-3.1-lite-generate-preview"
     veo_resolution: str = "720p"
     veo_timeout_seconds: int = 420
+    # "omni" (Gemini Omni Flash, the current model) or "veo" (retired preview models).
+    video_motion_provider: str = "omni"
     veo_poll_interval_seconds: int = 10
+    # Student picture explainer: a student uploads one picture and asks a question; the video
+    # tours the picture part by part. "camera" mode needs only OpenAI; "motion" mode adds AI
+    # motion shots from Gemini Omni Flash (needs Gemini billing) and falls back to "camera".
+    # Optional folder of extra font files (.ttf/.otf/.ttc) for languages the system fonts lack.
+    font_dir: str | None = None
+    student_video_enabled: bool = True
+    student_image_max_mb: int = 15
+    student_video_model: str | None = None  # defaults to OPENAI_MODEL
+    student_video_max_parts: int = 8
+    student_video_fps: int = 24
+    # Where part outlines come from: "auto" asks Gemini's free Flash model for more precise
+    # outlines when GEMINI_API_KEY is set and keeps OpenAI's outlines if that fails.
+    student_video_locator: str = "auto"
+    gemini_locator_model: str = "gemini-3.8-flash"
+    student_video_max_motion_clips: int = 4
+    omni_model: str = "gemini-omni-1.1-flash"
+    omni_resolution: str = "720p"
+    omni_timeout_seconds: int = 600
+    omni_poll_interval_seconds: int = 8
+
+    # Phase 3 classroom tools.
+    # Address students' phones use to open quiz and class links (e.g. https://class.myschool.edu
+    # or http://192.168.1.20:8000 on a classroom Wi-Fi). Empty: the address the teacher's browser
+    # used, which does not work from phones if that is "localhost".
+    public_app_url: str | None = None
+    quiz_max_questions: int = 30
+    quiz_max_responses: int = 500
+    grading_model: str | None = None  # defaults to OPENAI_MODEL
+    grading_workers: int = 4
+    grading_max_answers: int = 80
+    grading_max_pages: int = 6  # pages (photos or PDF pages) read per student
+    grading_max_answer_chars: int = 20_000
+    grading_file_max_mb: int = 15
+    equation_model: str | None = None  # defaults to OPENAI_MODEL
 
     auth_enabled: bool = True
     otp_dev_mode: bool = True
@@ -99,6 +139,10 @@ class Settings(BaseSettings):
     research_source_timeout_seconds: int = 15
     research_contact_email: str = ""  # optional; identifies requests to Crossref's polite pool
     agent_execution_backend: str = "background"
+    # In "background" mode jobs run inside the web process, so a restart interrupts them. On
+    # startup, unfinished jobs are resumed (or completed with a note if only the video was left).
+    # Turn off when several web processes share one database without SQS.
+    resume_interrupted_jobs: bool = True
     agent_queue_url: str | None = None
     agent_queue_wait_seconds: int = 20
     agent_queue_visibility_timeout_seconds: int = 900
@@ -140,6 +184,22 @@ class Settings(BaseSettings):
         normalized = value.strip().lower()
         if normalized not in {"openai", "elevenlabs"}:
             raise ValueError("VIDEO_TTS_PROVIDER must be 'openai' or 'elevenlabs'.")
+        return normalized
+
+    @field_validator("video_motion_provider")
+    @classmethod
+    def validate_video_motion_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"omni", "veo"}:
+            raise ValueError("VIDEO_MOTION_PROVIDER must be 'omni' or 'veo'.")
+        return normalized
+
+    @field_validator("student_video_locator")
+    @classmethod
+    def validate_student_video_locator(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"auto", "openai", "gemini"}:
+            raise ValueError("STUDENT_VIDEO_LOCATOR must be 'auto', 'openai' or 'gemini'.")
         return normalized
 
     @field_validator("elevenlabs_stability", "elevenlabs_similarity_boost")

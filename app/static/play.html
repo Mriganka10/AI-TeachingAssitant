@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e3a40">
+  <title>Live quiz · Professor AI</title>
+  <style>
+    :root { --dark: #0e3a40; --teal: #1f8a84; --teal-soft: #eaf4f2; --amber: #e3a33b; --coral: #c8553d; --coral-soft: #fbe9e4; --green: #146b4e; --green-soft: #e3f5ec; --ink: #1f2a30; --muted: #5f6d74; --line: #dfe7e6; --page: #f6f8f7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; color: var(--ink); background: var(--page); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans", "Nirmala UI", sans-serif; -webkit-text-size-adjust: 100%; }
+    button, input { font: inherit; color: inherit; }
+    .hidden { display: none !important; }
+    header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; color: #fff; background: var(--dark); }
+    header strong { font-size: 15px; }
+    header .mark { width: 28px; height: 28px; display: grid; grid-template-columns: repeat(3, 1fr); align-items: end; gap: 3px; padding: 6px; border-radius: 8px; background: var(--teal); }
+    header .mark i { display: block; border-radius: 2px; background: #fff; }
+    header .mark i:nth-child(1) { height: 6px; } header .mark i:nth-child(2) { height: 13px; } header .mark i:nth-child(3) { height: 9px; }
+    main { max-width: 560px; margin: 0 auto; padding: 22px 18px 120px; }
+    h1 { margin: 6px 0 4px; color: var(--dark); font-size: 26px; line-height: 1.2; }
+    .overline { color: var(--teal); font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+    .muted { color: var(--muted); }
+    .card { margin-top: 18px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(14,58,64,.06); }
+    label { display: grid; gap: 6px; margin-bottom: 14px; font-size: 14px; font-weight: 700; }
+    label small { color: var(--muted); font-weight: 500; }
+    input { width: 100%; padding: 14px; border: 1px solid #cfdcdb; border-radius: 12px; background: #fff; font-size: 17px; }
+    input:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 4px rgba(31,138,132,.15); }
+    .code { text-align: center; font-size: 28px; font-weight: 700; letter-spacing: .3em; }
+    .button { display: block; width: 100%; padding: 16px; border: 0; border-radius: 12px; color: #fff; background: var(--teal); font-size: 17px; font-weight: 700; cursor: pointer; }
+    .button:disabled { opacity: .55; }
+    .button.light { color: var(--dark); background: var(--teal-soft); }
+    .message { min-height: 22px; margin: 12px 0 0; color: var(--teal); font-size: 14px; }
+    .message.error { color: var(--coral); }
+    .progress { height: 6px; margin: 8px 0 18px; border-radius: 99px; background: #dde7e6; overflow: hidden; }
+    .progress i { display: block; height: 100%; border-radius: 99px; background: var(--teal); transition: width .2s; }
+    .question { margin: 0 0 18px; font-size: 20px; font-weight: 600; line-height: 1.4; }
+    .options { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .option { display: flex; align-items: center; gap: 12px; width: 100%; padding: 15px 14px; border: 2px solid var(--line); border-radius: 14px; background: #fff; text-align: left; font-size: 17px; cursor: pointer; }
+    .option b { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 50%; color: var(--dark); background: var(--teal-soft); font-size: 15px; }
+    .option.chosen { border-color: var(--teal); background: var(--teal-soft); }
+    .option.chosen b { color: #fff; background: var(--teal); }
+    .nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: rgba(255,255,255,.97); }
+    .nav .button { flex: 1; }
+    .dots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+    .dots button { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 50%; background: #fff; font-size: 12px; cursor: pointer; }
+    .dots button.done { border-color: var(--teal); color: #fff; background: var(--teal); }
+    .dots button.here { box-shadow: 0 0 0 3px rgba(31,138,132,.3); }
+    .score { margin: 8px 0; color: var(--dark); font-size: 54px; font-weight: 700; line-height: 1; }
+    .score span { color: var(--muted); font-size: 24px; }
+    .review { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .review li { padding: 14px; border-radius: 12px; background: #fff; border: 1px solid var(--line); }
+    .review li.right { border-left: 5px solid var(--green); } .review li.wrong { border-left: 5px solid var(--coral); }
+    .review p { margin: 0 0 8px; font-weight: 600; }
+    .review .answer { display: block; font-size: 14px; }
+    .review .answer.good { color: var(--green); } .review .answer.bad { color: var(--coral); }
+    .review small { display: block; margin-top: 6px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Professor AI · Live quiz</strong></header>
+  <main>
+    <!-- 1. Enter the code (when the link had none) -->
+    <section id="code-step" class="hidden">
+      <span class="overline">Live quiz</span>
+      <h1>Enter the quiz code</h1>
+      <p class="muted">It's the 6-digit number on your teacher's screen.</p>
+      <form id="code-form" class="card">
+        <label>Quiz code <input id="code-input" class="code" inputmode="numeric" maxlength="6" autocomplete="off" required></label>
+        <button class="button" type="submit">Continue</button>
+        <p id="code-message" class="message" role="status"></p>
+      </form>
+    </section>
+
+    <!-- 2. Name -->
+    <section id="name-step" class="hidden">
+      <span class="overline" id="quiz-count"></span>
+      <h1 id="quiz-title">Quiz</h1>
+      <form id="name-form" class="card">
+        <label>Your name <input id="name-input" maxlength="120" autocomplete="name" required></label>
+        <label>Roll number <small>optional</small><input id="roll-input" maxlength="60" autocomplete="off"></label>
+        <button class="button" type="submit" id="start-button">Start the quiz</button>
+        <p id="name-message" class="message" role="status"></p>
+      </form>
+    </section>
+
+    <!-- 3. Questions -->
+    <section id="question-step" class="hidden">
+      <span class="overline" id="question-number"></span>
+      <div class="progress"><i id="progress-bar"></i></div>
+      <p class="question" id="question-text"></p>
+      <ul class="options" id="options"></ul>
+      <div class="dots" id="dots" aria-label="Jump to a question"></div>
+      <p id="question-message" class="message" role="status"></p>
+    </section>
+
+    <!-- 4. Result -->
+    <section id="result-step" class="hidden">
+      <span class="overline">Submitted</span>
+      <h1 id="result-title">Well done</h1>
+      <div class="score" id="result-score"></div>
+      <p class="muted" id="result-note"></p>
+      <ol class="review" id="review"></ol>
+    </section>
+
+    <!-- Closed or not found -->
+    <section id="closed-step" class="hidden">
+      <span class="overline">Live quiz</span>
+      <h1 id="closed-title">This quiz is closed</h1>
+      <p class="muted" id="closed-text">Ask your teacher if it will open again.</p>
+      <button class="button light" type="button" id="closed-retry">Try again</button>
+    </section>
+  </main>
+  <nav class="nav hidden" id="question-nav">
+    <button class="button light" type="button" id="back-button">Back</button>
+    <button class="button" type="button" id="next-button">Next</button>
+  </nav>
+  <script src="/static/play.js?v=20261204-classroom"></script>
+</body>
+</html>

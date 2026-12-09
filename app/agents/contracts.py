@@ -478,7 +478,12 @@ def validate_output(agent_type: str, result: dict, request: dict) -> list[str]:
     unknown = sorted(ref for ref in referenced_ids if ref and ref not in source_ids)
     if unknown:
         issues.append("Unknown source references: " + ", ".join(unknown))
-    issues.extend(topic_relevance_issues(agent_type, result, request))
+    # The word-overlap topic check compares the request with the output, so it only works when
+    # both are written in the same (English) language.
+    from app.core.languages import is_english
+
+    if is_english(request.get("language")):
+        issues.extend(topic_relevance_issues(agent_type, result, request))
     return issues
 
 

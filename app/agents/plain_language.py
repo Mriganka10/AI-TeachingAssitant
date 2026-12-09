@@ -200,7 +200,9 @@ def _visible_strings(agent_type: str, result: dict) -> list[str]:
 
 
 def _sentences(text: str) -> list[str]:
-    return [part for part in re.split(r"(?<=[.!?])\s+", text.strip()) if part]
+    from app.core.languages import split_sentences
+
+    return split_sentences(text)
 
 
 def _research_strings(result: dict) -> list[str]:
@@ -258,7 +260,9 @@ def style_issues(agent_type: str, result: dict) -> list[str]:
             "the teacher speaking directly to learners."
         )
 
-    sentence_lengths = [len(sentence.split()) for text in texts for sentence in _sentences(text)]
+    from app.core.languages import count_words
+
+    sentence_lengths = [count_words(sentence) for text in texts for sentence in _sentences(text)]
     limit = 30
     long_count = sum(length > limit for length in sentence_lengths)
     if long_count:

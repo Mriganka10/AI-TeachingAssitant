@@ -32,6 +32,8 @@ from app.artifacts.generator import (
     _mcq_option_text,
     _plain_text,
 )
+from app.core import languages
+from app.core.labels import T, fmt
 
 SLIDE_WIDTH = 13.333
 SLIDE_HEIGHT = 7.5
@@ -673,7 +675,7 @@ class SlideCanvas:
         slots = _concept_slots(len(nodes), x, y, w, h, node_w, node_h)
         core = self.shape(MSO_SHAPE.OVAL, cx - core_w / 2, cy - core_h / 2, core_w, core_h,
                           fill=self.palette.dark, shadow=True)
-        self.label_in(core, title or "Key idea", size=15, color="FFFFFF", font=HEAD_FONT)
+        self.label_in(core, title or T("Key idea"), size=15, color="FFFFFF", font=HEAD_FONT)
         self.step(core)
         for node, (nx, ny) in zip(nodes, slots, strict=False):
             start, end = _edge_points((cx, cy), (core_w / 2, core_h / 2),
@@ -855,6 +857,27 @@ def _style_run(run, *, size, color, bold=False, italic=False, font=BODY_FONT) ->
     run.font.italic = italic
     run.font.name = font
     run.font.color.rgb = rgb(color)
+    _set_script_font(run)
+
+
+def _set_script_font(run) -> None:
+    """PowerPoint draws Hindi, Bengali, Chinese... with the complex-script or East Asian font."""
+    script = languages.current_script()
+    name = languages.office_font(script)
+    if script == "latin" or not name:
+        return
+    rPr = run._r.get_or_add_rPr()
+    latin = rPr.find(qn("a:latin"))
+    tags = ("a:ea", "a:cs") if languages.is_east_asian(script) else ("a:cs",)
+    anchor = latin
+    for tag in tags:
+        element = rPr.find(qn(tag))
+        if element is None:
+            element = etree.SubElement(rPr, qn(tag))
+            if anchor is not None:
+                anchor.addnext(element)
+        element.set("typeface", name)
+        anchor = element
 
 
 def _bullet(paragraph, color: str, size: float, *, number: int | None = None) -> None:
@@ -1158,7 +1181,7 @@ def _sources_slide(b: DeckBuilder, result: dict, *, kicker: str) -> None:
     references: list[str] = []
     for item in _as_list(result.get("sources")):
         if isinstance(item, dict):
-            text = clean(item.get("title")) or "Source"
+            text = clean(item.get("title")) or T("Source")
             if item.get("year"):
                 text += f" ({clean(item.get('year'))})"
             if item.get("url"):
@@ -1170,7 +1193,7 @@ def _sources_slide(b: DeckBuilder, result: dict, *, kicker: str) -> None:
         return
     for page_start in range(0, len(references), 5):
         page = references[page_start : page_start + 5]
-        c = b.content_slide("Further reading", kicker)
+        c = b.content_slide(T("Further reading"), kicker)
         _icon_rows(c, "book", page, MARGIN, 1.85, SLIDE_WIDTH - 2 * MARGIN, 4.9, size=15,
                    minimum=12, max_items=5)
         c.finish()
@@ -1187,13 +1210,13 @@ def _build_teaching_deck(b: DeckBuilder, result: dict) -> None:
     sections = [item for item in _as_list(result.get("lecture_sections")) if isinstance(item, dict)]
     level = clean(overview.get("difficulty")).capitalize()
     course = clean(overview.get("course"))
-    parts = f"{len(sections)} parts" if len(sections) > 1 else ""
-    subtitle = " · ".join(value for value in (f"{level} level" if level else "", parts) if value)
-    kicker = course if course and course.lower() != "general" else "Lesson"
-    _cover(b, clean(result.get("title")) or "Lesson", kicker, subtitle, "bulb")
+    parts = fmt("{count} parts", count=len(sections)) if len(sections) > 1 else ""
+    subtitle = " · ".join(value for value in (fmt("{level} level", level=level) if level else "", parts) if value)
+    kicker = course if course and course.lower() != "general" else T("Lesson")
+    _cover(b, clean(result.get("title")) or T("Lesson"), kicker, subtitle, "bulb")
 
     # What we will explore
-    c = b.content_slide("What we will explore", "Getting started")
+    c = b.content_slide(T("What we will explore"), T("Getting started"))
     purpose = clean(overview.get("lesson_purpose"))
     if purpose:
         card = c.card(MARGIN, 1.85, 7.6, 2.55, fill=p.tint)
@@ -1202,9 +1225,9 @@ def _build_teaching_deck(b: DeckBuilder, result: dict) -> None:
                        color=p.dark, minimum=15)
         c.step(card, mark, quote)
     facts = [
-        ("book", "Course", course or "General"),
-        ("target", "Level", level or "Intermediate"),
-        ("layers", "Parts", f"{len(sections)} short parts" if sections else "One part"),
+        ("book", T("Course"), course or "General"),
+        ("target", T("Level"), level or "Intermediate"),
+        ("layers", T("Parts"), fmt("{count} short parts", count=len(sections)) if sections else T("One part")),
     ]
     for index, (icon, label, value) in enumerate(facts):
         y = 1.85 + index * 0.88
@@ -1214,7 +1237,7 @@ def _build_teaching_deck(b: DeckBuilder, result: dict) -> None:
         c.step(*shapes, head, body)
     known = [clean(item) for item in _as_list(overview.get("prerequisite_knowledge")) if clean(item)]
     if known:
-        heading = c.text("Before we start, you should know", MARGIN, 4.75, 8, 0.4, size=17,
+        heading = c.text(T("Before we start, you should know"), MARGIN, 4.75, 8, 0.4, size=17,
                          bold=True, color=p.dark)
         c.step(heading)
         _chips(c, known[:4], MARGIN, 5.3, SLIDE_WIDTH - 2 * MARGIN, icon="check")
@@ -1226,7 +1249,7 @@ def _build_teaching_deck(b: DeckBuilder, result: dict) -> None:
         for item in _as_list(result.get("learning_objectives"))
     ]
     if any(objectives):
-        c = b.content_slide("By the end, you will be able to", "Your goals")
+        c = b.content_slide(T("By the end, you will be able to"), T("Your goals"))
         _grid_cards(c, objectives, icon="target", numbered=True,
                     columns=1 if len(objectives) <= 3 else 2)
         c.finish()
@@ -1235,8 +1258,8 @@ def _build_teaching_deck(b: DeckBuilder, result: dict) -> None:
     if sections:
         _process_slide(
             b,
-            "Our path through the topic",
-            "The plan",
+            T("Our path through the topic"),
+            T("The plan"),
             [{"label": clean(item.get("title")), "detail": ""} for item in sections],
         )
 
@@ -1272,13 +1295,13 @@ def _build_teaching_deck(b: DeckBuilder, result: dict) -> None:
         for item in _as_list(result.get("viva_questions"))
     ]
     if any(viva):
-        c = b.content_slide("Test yourself", "Practice")
+        c = b.content_slide(T("Test yourself"), T("Practice"))
         _grid_cards(c, viva, icon="question", columns=2 if len(viva) > 3 else 1, size=17)
         c.finish()
 
     if sections:
         _recap_slide(b, sections)
-    _sources_slide(b, result, kicker="Learn more")
+    _sources_slide(b, result, kicker=T("Learn more"))
 
 
 def _chips(c: SlideCanvas, values: list[str], x: float, y: float, w: float, *, icon: str) -> None:
@@ -1305,9 +1328,9 @@ def _section_diagram(content: dict) -> dict | None:
 
 def _teaching_section(b: DeckBuilder, section: dict, index: int, total: int) -> None:
     p = b.palette
-    title = clean(section.get("title")) or f"Part {index}"
+    title = clean(section.get("title")) or fmt("Part {index}", index=index)
     content = section.get("content") if isinstance(section.get("content"), dict) else {}
-    kicker = f"Part {index} of {total}"
+    kicker = fmt("Part {index} of {total}", index=index, total=total)
     explanation = clean(content.get("explanation"))
     key_points = [clean(item) for item in _as_list(content.get("key_points")) if clean(item)]
     diagram = _section_diagram(content)
@@ -1330,7 +1353,7 @@ def _teaching_section(b: DeckBuilder, section: dict, index: int, total: int) -> 
             body = c.text(explanation, MARGIN + 0.35, 2.15, 5.2, 4.3, size=19, minimum=14,
                           spacing=1.15)
             c.step(card, body)
-        heading = c.text("Key ideas", 7.0, 1.9, 5.6, 0.45, size=19, bold=True, color=p.dark)
+        heading = c.text(T("Key ideas"), 7.0, 1.9, 5.6, 0.45, size=19, bold=True, color=p.dark)
         c.step(heading)
         _icon_rows(c, "bulb", key_points, 7.0, 2.5, 5.7, 4.2, icon_fill=p.accent, max_items=4)
         points_on_slide_b = []
@@ -1342,11 +1365,11 @@ def _teaching_section(b: DeckBuilder, section: dict, index: int, total: int) -> 
     errors = [clean(item) for item in _as_list(content.get("common_errors")) if clean(item)]
     if not (example or errors or points_on_slide_b):
         return
-    c = b.content_slide(f"{title}: in action", kicker)
+    c = b.content_slide(fmt("{title}: in action", title=title), kicker)
     right_x = MARGIN
     right_w = SLIDE_WIDTH - 2 * MARGIN
     if points_on_slide_b:
-        heading = c.text("Key ideas", MARGIN, 1.9, 5.4, 0.45, size=19, bold=True, color=p.dark)
+        heading = c.text(T("Key ideas"), MARGIN, 1.9, 5.4, 0.45, size=19, bold=True, color=p.dark)
         c.step(heading)
         _icon_rows(c, "bulb", points_on_slide_b, MARGIN, 2.5, 5.4, 4.2, icon_fill=p.accent,
                    max_items=4)
@@ -1354,10 +1377,10 @@ def _teaching_section(b: DeckBuilder, section: dict, index: int, total: int) -> 
         right_w = SLIDE_WIDTH - MARGIN - right_x
     blocks = []
     if example:
-        label = "Example" if worked else "Quick check"
+        label = T("Example") if worked else T("Quick check")
         blocks.append(("search" if worked else "question", label, example, p.warm_tint, p.accent))
     if errors:
-        blocks.append(("warning", "Watch out", " ".join(errors[:2]), p.alert_tint, p.alert))
+        blocks.append(("warning", T("Watch out"), " ".join(errors[:2]), p.alert_tint, p.alert))
     if not blocks:
         c.finish()
         return
@@ -1390,7 +1413,7 @@ def _example_text(worked: Any) -> str:
     if isinstance(worked, dict):
         problem = clean(worked.get("problem"))
         solution = clean(worked.get("solution"))
-        return "\n".join(value for value in (problem, f"Answer: {solution}" if solution else "")
+        return "\n".join(value for value in (problem, fmt("Answer: {solution}", solution=solution) if solution else "")
                          if value)
     if isinstance(worked, list):
         return "\n".join(_example_text(item) for item in worked[:1])
@@ -1400,7 +1423,7 @@ def _example_text(worked: Any) -> str:
 def _formula_slides(b: DeckBuilder, formulas: list[str]) -> None:
     p = b.palette
     for page_start in range(0, len(formulas), 4):
-        c = b.content_slide("Formulas to remember", "Toolkit")
+        c = b.content_slide(T("Formulas to remember"), T("Toolkit"))
         page = formulas[page_start : page_start + 4]
         columns = 1 if len(page) == 1 else 2
         rows = math.ceil(len(page) / columns)
@@ -1419,10 +1442,10 @@ def _formula_slides(b: DeckBuilder, formulas: list[str]) -> None:
 
 def _case_slide(b: DeckBuilder, case_study: dict) -> None:
     p = b.palette
-    c = b.content_slide(clean(case_study.get("title")) or "A real situation", "Case study")
-    c.step(*_card_with_icon(c, "book", "The situation", case_study.get("scenario"), MARGIN, 1.9,
+    c = b.content_slide(clean(case_study.get("title")) or T("A real situation"), T("Case study"))
+    c.step(*_card_with_icon(c, "book", T("The situation"), case_study.get("scenario"), MARGIN, 1.9,
                             7.1, 4.85, fill=p.tint, icon_fill=p.primary, size=18))
-    heading = c.text("Think about", 8.15, 1.95, 4.5, 0.45, size=19, bold=True, color=p.dark)
+    heading = c.text(T("Think about"), 8.15, 1.95, 4.5, 0.45, size=19, bold=True, color=p.dark)
     c.step(heading)
     questions = [clean(item) for item in _as_list(case_study.get("questions")) if clean(item)]
     _icon_rows(c, "question", questions, 8.15, 2.55, 4.6, 4.2, icon_fill=p.accent, size=16,
@@ -1432,7 +1455,7 @@ def _case_slide(b: DeckBuilder, case_study: dict) -> None:
 
 def _discussion_slide(b: DeckBuilder, questions: list[str]) -> None:
     p = b.palette
-    c = b.content_slide("Think and discuss", "Talk it over")
+    c = b.content_slide(T("Think and discuss"), T("Talk it over"))
     values = questions[:4]
     columns = 2 if len(values) > 1 else 1
     rows = math.ceil(len(values) / columns)
@@ -1461,7 +1484,7 @@ def _mcq_slides(b: DeckBuilder, item: dict, index: int, total: int) -> None:
     options = [_mcq_option_text(option) for option in _as_list(item.get("options"))[:4]]
     answer = clean(item.get("answer")).upper()[:1]
     correct = ord(answer) - 65 if answer in "ABCD" and answer else -1
-    kicker = f"Quick check {index} of {total}"
+    kicker = fmt("Quick check {index} of {total}", index=index, total=total)
 
     def layout(c: SlideCanvas, reveal: bool) -> float:
         question_text, size = fit_text(question, SLIDE_WIDTH - 2 * MARGIN, 1.15, preferred=22,
@@ -1497,16 +1520,16 @@ def _mcq_slides(b: DeckBuilder, item: dict, index: int, total: int) -> None:
                 c.step(tile, letter, text)
         return top + 2 * h + 0.22
 
-    c = b.content_slide(f"Knowledge Check {index}", kicker)
+    c = b.content_slide(fmt("Knowledge Check {index}", index=index), kicker)
     layout(c, reveal=False)
     c.finish()
 
-    c = b.content_slide(f"Knowledge Check {index}: Answer", kicker)
+    c = b.content_slide(fmt("Knowledge Check {index}: Answer", index=index), kicker)
     bottom = layout(c, reveal=True)
     explanation = clean(item.get("explanation"))
     if explanation:
         height = SLIDE_HEIGHT - 0.7 - bottom - 0.2
-        c.step(*_card_with_icon(c, "bulb", "Why this is right", explanation, MARGIN, bottom + 0.2,
+        c.step(*_card_with_icon(c, "bulb", T("Why this is right"), explanation, MARGIN, bottom + 0.2,
                                 SLIDE_WIDTH - 2 * MARGIN, max(1.2, height), fill=p.warm_tint,
                                 icon_fill=p.accent, size=16, minimum=12))
     c.finish()
@@ -1514,14 +1537,14 @@ def _mcq_slides(b: DeckBuilder, item: dict, index: int, total: int) -> None:
 
 def _assignment_slide(b: DeckBuilder, item: dict) -> None:
     p = b.palette
-    title = clean(item.get("title")) or "Assignment"
-    c = b.content_slide(f"Your task: {title}", "Assignment")
+    title = clean(item.get("title")) or T("Assignment")
+    c = b.content_slide(fmt("Your task: {title}", title=title), T("Assignment"))
     deliverables = [clean(value) for value in _as_list(item.get("deliverables")) if clean(value)]
     task_h = 2.6 if deliverables else 4.85
-    c.step(*_card_with_icon(c, "pencil", "What to do", item.get("prompt"), MARGIN, 1.9, 6.6,
+    c.step(*_card_with_icon(c, "pencil", T("What to do"), item.get("prompt"), MARGIN, 1.9, 6.6,
                             task_h, fill=p.tint, icon_fill=p.primary, size=17))
     if deliverables:
-        heading = c.text("What to hand in", MARGIN, 4.75, 6.6, 0.4, size=17, bold=True,
+        heading = c.text(T("What to hand in"), MARGIN, 4.75, 6.6, 0.4, size=17, bold=True,
                          color=p.dark)
         c.step(heading)
         _icon_rows(c, "check", deliverables, MARGIN, 5.25, 6.6, 1.55, size=15, minimum=12,
@@ -1530,7 +1553,7 @@ def _assignment_slide(b: DeckBuilder, item: dict) -> None:
     if rubric:
         x = 7.65
         width = SLIDE_WIDTH - MARGIN - x
-        heading = c.text("How it is marked", x, 1.95, width, 0.45, size=19, bold=True,
+        heading = c.text(T("How it is marked"), x, 1.95, width, 0.45, size=19, bold=True,
                          color=p.dark)
         c.step(heading)
         rows = rubric[:5]
@@ -1556,20 +1579,20 @@ def _numerical_slides(b: DeckBuilder, item: dict, index: int) -> None:
     problem = clean(item.get("problem"))
     given = [clean(value) for value in _as_list(item.get("given")) if clean(value)]
 
-    c = b.content_slide(f"Try It: Problem {index}", "Practice")
+    c = b.content_slide(fmt("Try It: Problem {index}", index=index), T("Practice"))
     problem_h = 2.3 if given else 3.8
-    c.step(*_card_with_icon(c, "pencil", "Problem", problem, MARGIN, 1.9, SLIDE_WIDTH - 2 * MARGIN,
+    c.step(*_card_with_icon(c, "pencil", T("Problem"), problem, MARGIN, 1.9, SLIDE_WIDTH - 2 * MARGIN,
                             problem_h, fill=p.tint, icon_fill=p.primary, size=19))
     if given:
-        heading = c.text("What we know", MARGIN, 4.45, 6, 0.4, size=17, bold=True, color=p.dark)
+        heading = c.text(T("What we know"), MARGIN, 4.45, 6, 0.4, size=17, bold=True, color=p.dark)
         c.step(heading)
         _chips(c, given[:4], MARGIN, 4.95, SLIDE_WIDTH - 2 * MARGIN, icon="check")
-    hint = c.text("Work it out first. The solution is on the next slide.", MARGIN,
+    hint = c.text(T("Work it out first. The solution is on the next slide."), MARGIN,
                   SLIDE_HEIGHT - 0.85, 9, 0.35, size=14, italic=True, color=p.muted)
     c.step(hint)
     c.finish()
 
-    c = b.content_slide(f"Problem {index}: Worked Solution", "Practice")
+    c = b.content_slide(fmt("Problem {index}: Worked Solution", index=index), T("Practice"))
     recap = c.text(problem, MARGIN, 1.8, SLIDE_WIDTH - 2 * MARGIN, 0.7, size=15,
                    color=p.muted, minimum=11)
     c.step(recap)
@@ -1589,7 +1612,7 @@ def _numerical_slides(b: DeckBuilder, item: dict, index: int) -> None:
             c.step(dot, text)
     answer = clean(item.get("final_answer"))
     if answer:
-        c.step(*_card_with_icon(c, "check", "Final answer", answer, 8.6, 2.65,
+        c.step(*_card_with_icon(c, "check", T("Final answer"), answer, 8.6, 2.65,
                                 SLIDE_WIDTH - MARGIN - 8.6, 2.3, fill=p.warm_tint,
                                 icon_fill=p.accent, size=18))
     c.finish()
@@ -1598,7 +1621,7 @@ def _numerical_slides(b: DeckBuilder, item: dict, index: int) -> None:
 def _recap_slide(b: DeckBuilder, sections: list[dict]) -> None:
     p = b.palette
     c = b.new_slide(dark=True, transition="fade")
-    head = c.text("What to remember", MARGIN, 0.7, 10, 0.8, size=34, bold=True, font=HEAD_FONT,
+    head = c.text(T("What to remember"), MARGIN, 0.7, 10, 0.8, size=34, bold=True, font=HEAD_FONT,
                   color="FFFFFF")
     c.step(head)
     values = sections[:6]

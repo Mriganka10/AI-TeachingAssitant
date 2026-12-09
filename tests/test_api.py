@@ -14,12 +14,12 @@ from app.main import app
 from app.schemas import TeachingRequest
 
 
-def login(client: TestClient) -> None:
-    requested = client.post("/api/auth/request-otp", json={"email": "professor@example.edu"})
+def login(client: TestClient, portal: str = "teacher") -> None:
+    requested = client.post("/api/auth/request-otp", json={"email": "professor@example.edu", "portal": portal})
     assert requested.status_code == 200
     verified = client.post(
         "/api/auth/verify",
-        json={"email": "professor@example.edu", "otp": requested.json()["dev_otp"]},
+        json={"email": "professor@example.edu", "otp": requested.json()["dev_otp"], "portal": portal},
     )
     assert verified.status_code == 200
 
@@ -57,7 +57,7 @@ def test_upload_and_teaching_agent() -> None:
 
 def test_research_endpoint_requires_an_uploaded_manuscript() -> None:
     with TestClient(app) as client:
-        login(client)
+        login(client, "researcher")
         missing = client.post(
             "/api/agents/research", json={"manuscript_document_id": "does-not-exist"}
         )
@@ -334,7 +334,8 @@ def test_frontend_offers_both_assistants() -> None:
     assert "/api/agents/teaching" in script
     assert "/api/agents/research" in script
     assert 'id="teaching-form"' in page and 'id="review-form"' in page
-    assert 'value="research_papers"' in page and 'value="manuscripts"' in page
+    # Upload kinds are listed per workspace by the script.
+    assert '"research_papers"' in script and '"manuscripts"' in script and '"previous_notes"' in script
     assert 'data-page="reviews"' in page
 
 
@@ -374,3 +375,28 @@ def test_sqs_backend_enqueues_existing_job_without_running_inline(monkeypatch) -
     assert response.json()["status"] == "running"
     assert queued == [response.json()["job_id"]]
     assert job.json()["status"] == "running"
+
+
+def test_interrupted_jobs_are_recovered_on_startup(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "resume_interrupted_jobs", True)
+    with SessionLocal() as db:
+        video_only = AgentJob(tenant_id="example-edu", created_by="professor@example.edu",
+                              agent_type="teaching", request_payload={"topic": "Interrupted video"},
+                              status="documents_ready")
+        writing = AgentJob(tenant_id="example-edu", created_by="professor@example.edu",
+                           agent_type="teaching", request_payload={"topic": "Interrupted writing"},
+                           status="content_ready")
+        db.add_all([video_only, writing])
+        db.commit()
+        video_id, writing_id = video_only.id, writing.id
+
+    restarted = routes.resume_interrupted_jobs()
+    assert writing_id in restarted and video_id not in restarted
+    with SessionLocal() as db:
+        job = db.get(AgentJob, video_id)
+        assert job.status == "completed" and "server restarted" in job.error_message
+        db.get(AgentJob, writing_id).status = "failed"  # tidy up for other tests
+        db.commit()
+
+    monkeypatch.setattr(settings, "agent_execution_backend", "sqs")
+    assert routes.resume_interrupted_jobs() == []

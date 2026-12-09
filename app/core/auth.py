@@ -35,12 +35,58 @@ def tenant_for_email(email: str) -> str:
     return re.sub(r"[^a-z0-9-]", "-", domain)[:100]
 
 
+# Sign-in portals and the account role each one uses. Teachers and researchers share one staff
+# account (role "professor"), so a professor can use both assistants with one email. Students
+# get a separate kind of account that only sees the student tools.
+PORTALS = ("student", "teacher", "researcher")
+STUDENT_ROLE = "student"
+STAFF_ROLE = "professor"
+
+
+def role_for_portal(portal: str | None) -> str:
+    return STUDENT_ROLE if (portal or "").strip().lower() == "student" else STAFF_ROLE
+
+
+def is_student(role: str | None) -> bool:
+    return (role or "").strip().lower() == STUDENT_ROLE
+
+
+def tenant_for_user(email: str, role: str) -> str:
+    """Students get a private workspace of their own; staff share their institution's domain.
+
+    Many students sign in with public addresses (gmail.com and similar) or share a university
+    domain with their teachers, so a domain-wide workspace would let them see each other's work.
+    """
+    if is_student(role):
+        return "student-" + hashlib.sha256(email.encode("utf-8")).hexdigest()[:24]
+    return tenant_for_email(email)
+
+
+def _role_mismatch(user: User, wanted_role: str) -> bool:
+    """A used account keeps its kind; one that has never signed in may still pick its portal."""
+    return user.last_login_at is not None and is_student(user.role) != is_student(wanted_role)
+
+
+def _mismatch_message(user: User) -> str:
+    if is_student(user.role):
+        return (
+            "This email is registered as a student account. Choose Student to sign in, or use a "
+            "different email for a teacher or researcher account."
+        )
+    return (
+        "This email is registered as a teacher and researcher account. Choose Teacher or "
+        "Researcher to sign in, or use a different email for a student account."
+    )
+
+
 @dataclass(frozen=True)
 class CurrentUser:
     id: str
     email: str
     tenant_id: str
     role: str
+    # Which workspace a staff session is in: "teacher" or "researcher". Students: "student".
+    portal: str = "teacher"
 
 
 @dataclass(frozen=True)
@@ -53,8 +99,10 @@ class OTPRequestResult:
 
 
 class AuthService:
-    def request_otp(self, db: Session, email: str) -> OTPRequestResult:
+    def request_otp(self, db: Session, email: str, portal: str = "teacher") -> OTPRequestResult:
         email = normalize_email(email)
+        role = role_for_portal(portal)
+        self._check_role(db, email, role)
         if self._ses_enabled and not settings.otp_dev_mode:
             status = self._ses_email_status(db, email)
             if status.upper() != "SUCCESS":
@@ -65,7 +113,7 @@ class AuthService:
                         "then request OTP after clicking the AWS verification link."
                     ),
                 )
-            self._ensure_user(db, email)
+            self._ensure_user(db, email, role)
         code = f"{secrets.randbelow(1_000_000):06d}"
         db.add(
             OTPChallenge(
@@ -85,18 +133,20 @@ class AuthService:
             dev_otp=code if settings.otp_dev_mode and not settings.is_production else None,
         )
 
-    def register_email(self, db: Session, email: str) -> OTPRequestResult:
+    def register_email(self, db: Session, email: str, portal: str = "teacher") -> OTPRequestResult:
         email = normalize_email(email)
+        role = role_for_portal(portal)
+        self._check_role(db, email, role)
         current = db.scalar(select(EmailVerification).where(EmailVerification.email == email))
         if current and current.status.upper() in {"SUCCESS", "VERIFIED"}:
-            self._ensure_user(db, email)
+            self._ensure_user(db, email, role)
             return OTPRequestResult(
                 email=email,
                 message="Email is already verified. You can return to login and request an OTP.",
                 status="verified",
                 delivery="none",
             )
-        verification = self.ensure_email_verified_or_start(db, email, force_start=True)
+        verification = self.ensure_email_verified_or_start(db, email, force_start=True, role=role)
         if verification.status == "verified":
             return OTPRequestResult(
                 email=email,
@@ -114,8 +164,12 @@ class AuthService:
             delivery="verification-email",
         )
 
-    def verify_otp(self, db: Session, email: str, code: str) -> tuple[CurrentUser, str]:
+    def verify_otp(
+        self, db: Session, email: str, code: str, portal: str = "teacher"
+    ) -> tuple[CurrentUser, str]:
         email = normalize_email(email)
+        role = role_for_portal(portal)
+        self._check_role(db, email, role)
         challenge = db.scalar(
             select(OTPChallenge)
             .where(OTPChallenge.email == email, OTPChallenge.consumed_at.is_(None))
@@ -131,9 +185,13 @@ class AuthService:
         challenge.consumed_at = now
         user = db.scalar(select(User).where(User.email == email))
         if not user:
-            user = User(email=email, tenant_id=tenant_for_email(email))
+            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role))
             db.add(user)
             db.flush()
+        elif user.last_login_at is None and is_student(user.role) != is_student(role):
+            # Created by the verification step but never used: the first sign-in picks its kind.
+            user.role = role
+            user.tenant_id = tenant_for_user(email, role)
         user.last_login_at = now
         token = secrets.token_urlsafe(48)
         db.add(
@@ -155,7 +213,7 @@ class AuthService:
             db.commit()
 
     def ensure_email_verified_or_start(
-        self, db: Session, email: str, *, force_start: bool = False
+        self, db: Session, email: str, *, force_start: bool = False, role: str = STAFF_ROLE
     ) -> OTPRequestResult:
         email = normalize_email(email)
         if not self._ses_enabled:
@@ -166,12 +224,12 @@ class AuthService:
                 provider=settings.email_provider,
                 detail="Non-SES provider; verification bypassed.",
             )
-            self._ensure_user(db, email)
+            self._ensure_user(db, email, role)
             return OTPRequestResult(email=email, message="Email verified.", status="verified")
 
         status = self._ses_email_status(db, email)
         if status.upper() == "SUCCESS":
-            self._ensure_user(db, email)
+            self._ensure_user(db, email, role)
             return OTPRequestResult(email=email, message="Email verified.", status="verified")
 
         existing = db.scalar(select(EmailVerification).where(EmailVerification.email == email))
@@ -290,13 +348,19 @@ class AuthService:
             )
         db.commit()
 
-    def _ensure_user(self, db: Session, email: str) -> User:
+    def _ensure_user(self, db: Session, email: str, role: str = STAFF_ROLE) -> User:
         user = db.scalar(select(User).where(User.email == email))
         if not user:
-            user = User(email=email, tenant_id=tenant_for_email(email))
+            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role))
             db.add(user)
             db.commit()
         return user
+
+    @staticmethod
+    def _check_role(db: Session, email: str, role: str) -> None:
+        user = db.scalar(select(User).where(User.email == email))
+        if user and _role_mismatch(user, role):
+            raise HTTPException(status_code=403, detail=_mismatch_message(user))
 
     @property
     def _ses_enabled(self) -> bool:
@@ -315,9 +379,22 @@ class AuthService:
 auth_service = AuthService()
 
 
+STAFF_PORTALS = ("teacher", "researcher")
+
+
+def portal_cookie_name() -> str:
+    return f"{settings.cookie_name}_portal"
+
+
+def staff_portal(request: Request) -> str:
+    """The workspace a staff account chose at sign-in (or switched to). Teaching if unknown."""
+    value = (request.cookies.get(portal_cookie_name()) or "").strip().lower()
+    return value if value in STAFF_PORTALS else "teacher"
+
+
 def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> CurrentUser:
     if not settings.auth_enabled:
-        return CurrentUser("local", "professor@local.dev", "local-dev", "professor")
+        return CurrentUser("local", "professor@local.dev", "local-dev", "professor", staff_portal(request))
     token = request.cookies.get(settings.cookie_name)
     if not token:
         raise HTTPException(status_code=401, detail="Sign in required.")
@@ -332,4 +409,5 @@ def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> C
     if not row or AuthService._aware(row.AuthSession.expires_at) <= datetime.now(UTC):
         raise HTTPException(status_code=401, detail="Session expired.")
     user = row.User
-    return CurrentUser(user.id, user.email, user.tenant_id, user.role)
+    portal = "student" if is_student(user.role) else staff_portal(request)
+    return CurrentUser(user.id, user.email, user.tenant_id, user.role, portal)

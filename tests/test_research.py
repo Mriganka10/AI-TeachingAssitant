@@ -344,7 +344,7 @@ def test_review_job_end_to_end(tmp_path: Path) -> None:
 
     paper_path = _docx_paper(tmp_path / "paper.docx")
     with TestClient(app) as client:
-        login(client)
+        login(client, "researcher")
         uploaded = client.post(
             "/api/documents",
             data={"collection": "manuscripts"},

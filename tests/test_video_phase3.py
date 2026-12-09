@@ -275,7 +275,9 @@ def test_clip_placement_matches_the_picture_frame() -> None:
     assert two_lines[1] > one_line[1]  # the picture moves down below a two-line title
 
 
-def test_motion_clip_fills_the_picture_with_rounded_corners(tmp_path: Path) -> None:
+def test_motion_clip_fills_the_picture_with_rounded_corners(tmp_path: Path, monkeypatch) -> None:
+    # Pixel positions are checked exactly, so the slow camera move is switched off here.
+    monkeypatch.setattr(settings, "video_camera_motion", False)
     ffmpeg = _ffmpeg_executable()
     picture = tmp_path / "picture.png"
     Image.new("RGB", (800, 600), "#1F8A84").save(picture)

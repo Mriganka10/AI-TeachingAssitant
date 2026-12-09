@@ -10,7 +10,6 @@ enough for reading along; it does not need word-level timestamps from the speech
 
 from __future__ import annotations
 
-import re
 import textwrap
 from pathlib import Path
 
@@ -21,10 +20,18 @@ MAX_WORDS = 11
 MIN_SECONDS = 0.9
 
 
+MAX_CHARACTERS = 22  # caption length for languages written without spaces
+
+
 def caption_chunks(text: str, *, max_words: int = MAX_WORDS) -> list[str]:
     """Split narration into short, readable caption lines at natural breaks."""
+    from app.core import languages
+
     chunks: list[str] = []
-    for sentence in re.split(r"(?<=[.!?])\s+", " ".join(str(text or "").split())):
+    for sentence in languages.split_sentences(" ".join(str(text or "").split())):
+        if languages.detect_script(sentence) in languages.SPACELESS_SCRIPTS and " " not in sentence.strip():
+            chunks.extend(sentence[i:i + MAX_CHARACTERS] for i in range(0, len(sentence), MAX_CHARACTERS))
+            continue
         words = sentence.split()
         while words:
             if len(words) <= max_words:
@@ -102,6 +109,10 @@ def write_srt(entries: list[tuple[float, float, str]], path: Path) -> Path:
 def _font(size: int):
     from PIL import ImageFont
 
+    from app.core import languages
+
+    if languages.current_script() != "latin":
+        return languages.pil_font(size, bold=True)
     for candidate in (
         Path("C:/Windows/Fonts/arialbd.ttf"),
         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
