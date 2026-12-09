@@ -11,6 +11,7 @@ video, never stop it.
 from __future__ import annotations
 
 import ast
+import contextvars
 import importlib.util
 import json
 import logging
@@ -24,6 +25,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from app.core import languages
 from app.core.config import settings
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -182,7 +184,8 @@ Rules:
 - The background is light. Colours: INK for text and lines, PRIMARY for main shapes, ACCENT for
   highlights, ALERT for mistakes, MUTED for secondary items, SOFT for light fills. Never use WHITE
   or very light colours for lines or text.
-- Text: Text("...", font_size=32 to 44). Labels have five words or fewer. {latex_rule}
+- Text: Text("...", font_size=32 to 44). Labels have five words or fewer and are written in
+  label_language. {latex_rule}
 - Show at most six labelled objects at once; fade out or transform old ones before adding more.
 - Timing: the whole scene must last {duration:.1f} seconds in total (sum of every run_time and
   self.wait). Follow the narration cues so each visual appears when it is spoken. Finish with
@@ -248,11 +251,17 @@ def _render_command(timeout: int, manim_arguments: list[str]) -> list[str]:
     return [sys.executable, "-c", _LAUNCHER, *limits, *manim_arguments]
 
 
+def scene_header() -> str:
+    """The trusted header, with a text font that covers the lesson's script."""
+    family = languages.pango_family(languages.current_script())
+    return SCENE_HEADER.replace('font="DejaVu Sans"', f'font="{family}"')
+
+
 def render_scene_code(code: str, workdir: Path) -> Path:
     """Render generated code to an MP4 clip of CLIP_WIDTH x CLIP_HEIGHT pixels."""
     workdir.mkdir(parents=True, exist_ok=True)
     script = workdir / "lesson_scene.py"
-    script.write_text(SCENE_HEADER + "\n\n" + code, encoding="utf-8")
+    script.write_text(scene_header() + "\n\n" + code, encoding="utf-8")
     media = workdir / "media"
     timeout = settings.video_animation_render_timeout_seconds
     # No secrets reach the renderer: only what Manim needs to run.
@@ -336,6 +345,7 @@ def build_animation(
     allow_latex = latex_available()
     instructions = coder_instructions(duration=duration, allow_latex=allow_latex)
     payload: dict[str, Any] = {
+        "label_language": languages.current_language(),
         "scene_title": scene.title,
         "what_to_animate": scene.animation,
         "on_screen_points": list(scene.bullets),
@@ -428,7 +438,10 @@ def build_clips(
     try:
         # Rendering is CPU-heavy; two at a time keeps the worker responsive.
         with ThreadPoolExecutor(max_workers=min(2, len(wanted)), thread_name_prefix="manim") as pool:
-            for index, clip in pool.map(work, wanted):
+            # Each worker keeps the lesson language (fonts and label language).
+            futures = [pool.submit(contextvars.copy_context().run, work, index) for index in wanted]
+            for future in futures:
+                index, clip = future.result()
                 if clip is not None:
                     clips[index] = clip
     finally:

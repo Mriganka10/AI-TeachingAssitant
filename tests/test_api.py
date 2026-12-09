@@ -14,12 +14,12 @@ from app.main import app
 from app.schemas import TeachingRequest
 
 
-def login(client: TestClient) -> None:
-    requested = client.post("/api/auth/request-otp", json={"email": "professor@example.edu"})
+def login(client: TestClient, portal: str = "teacher") -> None:
+    requested = client.post("/api/auth/request-otp", json={"email": "professor@example.edu", "portal": portal})
     assert requested.status_code == 200
     verified = client.post(
         "/api/auth/verify",
-        json={"email": "professor@example.edu", "otp": requested.json()["dev_otp"]},
+        json={"email": "professor@example.edu", "otp": requested.json()["dev_otp"], "portal": portal},
     )
     assert verified.status_code == 200
 
@@ -57,7 +57,7 @@ def test_upload_and_teaching_agent() -> None:
 
 def test_research_endpoint_requires_an_uploaded_manuscript() -> None:
     with TestClient(app) as client:
-        login(client)
+        login(client, "researcher")
         missing = client.post(
             "/api/agents/research", json={"manuscript_document_id": "does-not-exist"}
         )
@@ -334,7 +334,8 @@ def test_frontend_offers_both_assistants() -> None:
     assert "/api/agents/teaching" in script
     assert "/api/agents/research" in script
     assert 'id="teaching-form"' in page and 'id="review-form"' in page
-    assert 'value="research_papers"' in page and 'value="manuscripts"' in page
+    # Upload kinds are listed per workspace by the script.
+    assert '"research_papers"' in script and '"manuscripts"' in script and '"previous_notes"' in script
     assert 'data-page="reviews"' in page
 
 

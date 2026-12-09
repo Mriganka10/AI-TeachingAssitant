@@ -1,7 +1,10 @@
 """Short motion clips for picture scenes in the explainer video (Phase 3).
 
 When `VIDEO_CINEMATIC_CLIPS` is on and a `GEMINI_API_KEY` is set, a few picture scenes (the
-opening hook first) are brought to life with Google's Veo model: the scene's illustration is used
+opening hook first) are brought to life with Google's video model. Google retired the Veo 3.1
+preview models in the Gemini API on 22 October 2026, so clips now come from Gemini Omni Flash by
+default (`VIDEO_MOTION_PROVIDER=omni`); `veo` keeps the old Veo request for keys that still
+have it. Either way the scene's illustration is used
 as the first frame and gently animated (a slow camera move, steam rising, water flowing). The clip
 plays inside the picture's frame while the narrator speaks; all labels and text still come from
 the renderer.
@@ -171,8 +174,31 @@ def download_video(uri: str, path: Path) -> Path:
 
 
 def generate_clip(scene: VideoScene, path: Path, *, topic: str, deadline: float) -> Path:
+    if settings.video_motion_provider == "omni":
+        from app.artifacts import omni
+
+        return omni.generate_shot(
+            _jpeg(scene.image_path), build_prompt(scene.cinematic, topic), path, deadline=deadline
+        )
     operation = start_generation(build_prompt(scene.cinematic, topic), scene.image_path or None)
     return download_video(wait_for_video(operation, deadline=deadline), path)
+
+
+def _jpeg(image_path: str) -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    with Image.open(image_path) as picture:
+        buffer = BytesIO()
+        picture.convert("RGB").save(buffer, format="JPEG", quality=92)
+    return buffer.getvalue()
+
+
+def _timeout_seconds() -> int:
+    if settings.video_motion_provider == "omni":
+        return max(30, settings.omni_timeout_seconds)
+    return max(30, settings.veo_timeout_seconds)
 
 
 # ---------------------------------------------------------------------------
@@ -222,7 +248,7 @@ class PendingClips:
 
 def start_clips(scenes: list[VideoScene], workspace: Path, *, topic: str) -> PendingClips:
     """Start Veo requests for eligible scenes and return immediately."""
-    deadline = time.monotonic() + max(30, settings.veo_timeout_seconds)
+    deadline = time.monotonic() + _timeout_seconds()
     if not cinematic_available():
         return PendingClips({}, None, deadline)
     wanted = eligible_scenes(scenes)

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Professor AI · Teaching and Research Workspace</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261101-research">
+  <link rel="stylesheet" href="/static/styles.css?v=20261204-workspaces">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
@@ -30,6 +30,8 @@
         <li><span class="proof-icon">◫</span><div><strong>Student slides</strong><small>Diagrams and animations</small></div></li>
         <li><span class="proof-icon">▷</span><div><strong>Explainer video</strong><small>Narrated, step by step</small></div></li>
         <li><span class="proof-icon">✎</span><div><strong>Paper review</strong><small>Report and revised paper</small></div></li>
+        <li><span class="proof-icon">◎</span><div><strong>Picture explainer</strong><small>A 3D video tour of any picture</small></div></li>
+        <li><span class="proof-icon">▦</span><div><strong>Classroom tools</strong><small>QR quizzes, AI grading, maths photos</small></div></li>
       </ul>
 
       <p class="auth-footnote">Built for universities, colleges and schools.</p>
@@ -42,6 +44,12 @@
           <strong>Professor AI</strong>
         </div>
 
+        <div class="segmented portal-switch" role="radiogroup" aria-label="Sign in as">
+          <label><input type="radio" name="portal" value="student"><span>Student</span></label>
+          <label><input type="radio" name="portal" value="teacher" checked><span>Teacher</span></label>
+          <label><input type="radio" name="portal" value="researcher"><span>Researcher</span></label>
+        </div>
+
         <span id="auth-eyebrow" class="overline">SECURE FACULTY ACCESS</span>
         <h2 id="auth-title">Welcome back</h2>
         <p id="auth-intro" class="auth-intro">
@@ -50,7 +58,7 @@
         </p>
 
         <form id="otp-request" class="auth-form">
-          <label for="email">Institutional email</label>
+          <label for="email" id="email-label">Institutional email</label>
           <div class="input-wrap">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 7l8 6 8-6"></path></svg>
             <input id="email" type="email" autocomplete="email" placeholder="professor@university.edu" required>
@@ -101,24 +109,35 @@
     <aside class="sidebar">
       <div class="sidebar-brand">
         <div class="brand-mark small"><span></span><span></span><span></span></div>
-        <div><strong>Professor AI</strong><small>Teaching and research</small></div>
+        <div><strong>Professor AI</strong><small id="brand-sub">Teaching and research</small></div>
       </div>
 
-      <button class="new-lesson-button" data-go="create"><span>+</span> New lesson</button>
-      <button class="new-review-button" data-go="review"><span>+</span> Review a paper</button>
+      <button class="new-lesson-button teacher-only" data-go="create"><span>+</span> New lesson</button>
+      <button class="new-lesson-button research-only" data-go="review"><span>+</span> Review a paper</button>
+      <button class="new-lesson-button student-only" data-go="explain"><span>+</span> Explain a picture</button>
 
       <nav aria-label="Workspace navigation">
-        <button class="nav-item" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
-        <button class="nav-item" data-go="lessons"><span class="nav-icon">▤</span><span>My lessons</span></button>
-        <button class="nav-item" data-go="reviews"><span class="nav-icon">✎</span><span>Paper reviews</span></button>
-        <button class="nav-item" data-go="materials"><span class="nav-icon">◧</span><span>Uploaded files</span></button>
+        <button class="nav-item staff-only" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
+        <button class="nav-item teacher-only" data-go="lessons"><span class="nav-icon">▤</span><span>My lessons</span></button>
+        <button class="nav-item research-only" data-go="reviews"><span class="nav-icon">✎</span><span>Paper reviews</span></button>
+        <button class="nav-item staff-only" data-go="materials"><span class="nav-icon">◧</span><span class="materials-label">Uploaded files</span></button>
+        <button class="nav-item teacher-only" data-go="explain"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
+        <button class="nav-item no-research" data-go="videos"><span class="nav-icon">▷</span><span class="videos-label">My videos</span></button>
+        <button class="nav-item no-research" data-go="maths"><span class="nav-icon">∑</span><span>Solve maths</span></button>
+        <button class="nav-item no-research" data-go="classes"><span class="nav-icon">◉</span><span class="classes-label">My classes</span></button>
+        <button class="nav-item teacher-only" data-go="quizzes"><span class="nav-icon">▦</span><span>Live quizzes</span></button>
+        <button class="nav-item teacher-only" data-go="grade"><span class="nav-icon">✓</span><span>Grade answers</span></button>
       </nav>
 
       <div class="sidebar-spacer"></div>
 
+      <button id="switch-workspace" class="nav-item switch-button staff-only" type="button">
+        <span class="nav-icon">⇄</span><span id="switch-label">Switch to Research</span>
+      </button>
+
       <div class="system-card">
         <span class="system-dot"></span>
-        <div><strong>Workspace ready</strong><small>Private to your institution</small></div>
+        <div><strong>Workspace ready</strong><small id="workspace-scope">Private to your institution</small></div>
       </div>
 
       <button id="logout" class="nav-item logout-button"><span class="nav-icon">↗</span><span>Sign out</span></button>
@@ -141,22 +160,35 @@
             <div class="hero-copy">
               <span class="overline overline-light" id="today-label">TODAY</span>
               <h2 id="welcome">Good morning, Professor.</h2>
-              <p>Prepare a complete, ready-to-teach lesson, or get a detailed review and a revised version of a research paper.</p>
-              <div class="hero-actions">
+              <p class="teacher-only">Prepare ready-to-teach lessons and videos, run live quizzes, and mark your students' answers.</p>
+              <p class="research-only">Get a detailed reviewer's report on your manuscript and a revised version ready to submit.</p>
+              <div class="hero-actions teacher-only">
                 <button class="hero-primary" data-go="create"><span>+</span> Create a lesson</button>
-                <button class="hero-secondary" data-go="review">Review a paper</button>
+                <button class="hero-secondary" data-go="explain">Explain a picture</button>
+                <button class="hero-secondary" data-go="quizzes">Start a live quiz</button>
+                <button class="hero-secondary" data-go="grade">Grade answers</button>
+              </div>
+              <div class="hero-actions research-only">
+                <button class="hero-primary" data-go="review"><span>+</span> Review a paper</button>
+                <button class="hero-secondary" data-go="materials">Add research papers</button>
               </div>
             </div>
-            <ol class="hero-steps" aria-label="How it works">
+            <ol class="hero-steps teacher-only" aria-label="How it works">
               <li><b>1</b><div><strong>Add your materials</strong><small>Notes, textbooks, case studies</small></div></li>
               <li><b>2</b><div><strong>Describe the lesson</strong><small>Topic, class, length, level</small></div></li>
               <li><b>3</b><div><strong>Download and teach</strong><small>Guide, slides and video</small></div></li>
             </ol>
+            <ol class="hero-steps research-only" aria-label="How it works">
+              <li><b>1</b><div><strong>Upload your manuscript</strong><small>PDF or Word</small></div></li>
+              <li><b>2</b><div><strong>Add related papers</strong><small>Optional, for comparison</small></div></li>
+              <li><b>3</b><div><strong>Get the review</strong><small>Report and revised paper</small></div></li>
+            </ol>
           </div>
 
           <div class="stats" aria-label="Workspace overview">
-            <article class="stat"><span>Lessons created</span><strong id="stat-lessons">0</strong></article>
-            <article class="stat"><span>Papers reviewed</span><strong id="stat-reviews">0</strong></article>
+            <article class="stat teacher-only"><span>Lessons created</span><strong id="stat-lessons">0</strong></article>
+            <article class="stat teacher-only"><span>Classes</span><strong id="stat-classes">0</strong></article>
+            <article class="stat research-only"><span>Papers reviewed</span><strong id="stat-reviews">0</strong></article>
             <article class="stat"><span>Ready to download</span><strong id="stat-ready">0</strong></article>
             <article class="stat"><span>Uploaded files</span><strong id="stat-documents">0</strong></article>
           </div>
@@ -165,7 +197,8 @@
             <article class="panel">
               <div class="panel-head">
                 <h3>Recent work</h3>
-                <button class="text-button" data-go="lessons">View lessons</button>
+                <button class="text-button teacher-only" data-go="lessons">View lessons</button>
+                <button class="text-button research-only" data-go="reviews">View reviews</button>
               </div>
               <div id="recent-lessons" class="lesson-rows"></div>
             </article>
@@ -174,10 +207,14 @@
               <div class="panel-head"><h3>Getting started</h3><span id="setup-score" class="score">1 of 3</span></div>
               <ul class="setup-list">
                 <li class="done"><span class="tick">✓</span>Sign in to your workspace</li>
-                <li id="setup-materials"><span class="tick"></span>Upload at least one course material
+                <li id="setup-materials" class="teacher-only"><span class="tick"></span>Upload at least one course material
                   <button class="text-button" data-go="materials">Upload</button></li>
-                <li id="setup-lesson"><span class="tick"></span>Create your first lesson
+                <li id="setup-lesson" class="teacher-only"><span class="tick"></span>Create your first lesson
                   <button class="text-button" data-go="create">Start</button></li>
+                <li id="setup-papers" class="research-only"><span class="tick"></span>Upload a related research paper
+                  <button class="text-button" data-go="materials">Upload</button></li>
+                <li id="setup-review" class="research-only"><span class="tick"></span>Review your first manuscript
+                  <button class="text-button" data-go="review">Start</button></li>
               </ul>
             </article>
           </div>
@@ -233,6 +270,10 @@
                     </div>
                   </div>
                 </div>
+                <label class="field">Language
+                  <input id="teach-language" list="language-options" maxlength="40" value="English" autocomplete="off" placeholder="e.g. Hindi, Bengali, Tamil">
+                  <small class="field-hint">The guide, slides and video are written and narrated in this language. Type any language.</small>
+                </label>
                 <label class="field"><span class="label-line">Anything else to include? <span class="optional">optional</span></span>
                   <textarea id="teach-instructions" placeholder="Must-cover points, examples you like, assessment style, things to leave out"></textarea>
                 </label>
@@ -375,6 +416,475 @@
           </div>
         </section>
 
+        <!-- Student: explain a picture -->
+        <section class="page hidden" data-page="explain">
+          <div class="page-head">
+            <div>
+              <span class="overline">PICTURE EXPLAINER</span>
+              <h2>Explain a picture</h2>
+              <p>Upload a diagram, map, painting, chart or photo and ask what you want to understand. You get a narrated video that tours the picture part by part.</p>
+            </div>
+          </div>
+
+          <div class="create-grid">
+            <form id="explain-form" class="lesson-form">
+              <fieldset class="form-card">
+                <legend><b>1</b> Your picture</legend>
+                <label class="drop-zone" id="picture-drop">
+                  <input id="picture-file" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+                  <img id="picture-preview" class="picture-preview hidden" alt="">
+                  <span class="drop-icon" id="picture-icon">⇪</span>
+                  <strong id="picture-label">Choose a picture or drag it here</strong>
+                  <small>PNG, JPG or WEBP · up to 15 MB · a clear, well-lit picture works best</small>
+                </label>
+              </fieldset>
+
+              <fieldset class="form-card">
+                <legend><b>2</b> What do you want to understand?</legend>
+                <label class="field"><span class="label-line">Your question <span class="optional">optional</span></span>
+                  <textarea id="explain-prompt" maxlength="1000" placeholder="e.g. Explain each part of the human head and what it does · Tell me about the regions on this map · What is happening in this painting?"></textarea>
+                </label>
+                <label class="field">Language
+                  <input id="explain-language" list="language-options" maxlength="40" value="English" autocomplete="off" placeholder="e.g. Hindi, Bengali, Tamil">
+                  <small class="field-hint">The narration, labels and captions use this language. Type any language.</small>
+                </label>
+                <div class="field">Video length
+                  <div class="segmented" role="radiogroup" aria-label="Video length">
+                    <label><input type="radio" name="explain-length" value="short"><span>Short · about 1 min</span></label>
+                    <label><input type="radio" name="explain-length" value="standard" checked><span>Standard · 2–3 min</span></label>
+                    <label><input type="radio" name="explain-length" value="detailed"><span>Detailed · 4–5 min</span></label>
+                  </div>
+                </div>
+              </fieldset>
+
+              <fieldset class="form-card">
+                <legend><b>3</b> Video style</legend>
+                <div class="mode-cards" role="radiogroup" aria-label="Video style">
+                  <label class="mode-card">
+                    <input type="radio" name="explain-mode" value="camera" checked>
+                    <span><strong>3D camera tour with labels</strong><small>The camera moves across your picture in 3D, zooms into each part, highlights it and names it while the narrator explains.</small></span>
+                  </label>
+                  <label class="mode-card">
+                    <input type="radio" name="explain-mode" value="motion">
+                    <span><strong>AI motion video</strong><small>Adds realistic moving 3D shots made by Google's video AI, then labels each part on your picture. Needs Gemini billing; if it is not available you get the 3D camera tour instead.</small></span>
+                  </label>
+                </div>
+              </fieldset>
+            </form>
+
+            <aside class="summary-card" aria-label="What you will get">
+              <h3>What you will get</h3>
+              <ul class="outputs">
+                <li><span class="out-icon video">▷</span><div><strong>Explainer video</strong><small>Narrated MP4 with captions. Each part is zoomed, outlined and named.</small></div></li>
+                <li><span class="out-icon guide">◎</span><div><strong>Labelled picture</strong><small>Your picture with every part numbered, to revise from.</small></div></li>
+              </ul>
+              <p class="materials-note">Works for any subject: anatomy, maps, history, art, commerce, engineering and more.</p>
+              <button class="primary-button" type="submit" form="explain-form" id="submit-explain">
+                <span>Make my video</span><span aria-hidden="true">→</span>
+              </button>
+              <p class="fine-print">Most videos are ready in 2 to 5 minutes. AI motion videos take longer.</p>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Student: all videos -->
+        <section class="page hidden" data-page="videos">
+          <div class="page-head">
+            <div>
+              <span class="overline">LIBRARY</span>
+              <h2 class="videos-label">My videos</h2>
+              <p>Open any video to watch it again or download it.</p>
+            </div>
+            <button class="secondary-button" data-go="explain">+ Explain a picture</button>
+          </div>
+          <div class="panel"><div id="video-list" class="lesson-rows"></div></div>
+        </section>
+
+        <!-- Handwritten maths: photo to clean equations and a worked explanation -->
+        <section class="page hidden" data-page="maths">
+          <div class="page-head">
+            <div>
+              <span class="overline">MATHS FROM A PHOTO</span>
+              <h2>Solve maths</h2>
+              <p>Take a photo of handwritten or printed maths. Get the equations typed out cleanly, a step-by-step explanation, and a check of your own working.</p>
+            </div>
+          </div>
+          <div class="create-grid">
+            <form id="maths-form" class="lesson-form">
+              <fieldset class="form-card">
+                <legend><b>1</b> Your photo</legend>
+                <label class="drop-zone" id="maths-drop">
+                  <input id="maths-file" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+                  <img id="maths-preview" class="picture-preview hidden" alt="">
+                  <span class="drop-icon" id="maths-icon">∑</span>
+                  <strong id="maths-label">Take or choose a photo</strong>
+                  <small>Hold the page flat, in good light, with the whole problem in the frame · up to 15 MB</small>
+                </label>
+              </fieldset>
+              <fieldset class="form-card">
+                <legend><b>2</b> What do you need?</legend>
+                <label class="field"><span class="label-line">Your question <span class="optional">optional</span></span>
+                  <textarea id="maths-prompt" maxlength="1000" placeholder="e.g. Solve this step by step · Where did I go wrong? · Explain how to integrate this"></textarea>
+                </label>
+                <label class="field">Language
+                  <input id="maths-language" list="language-options" maxlength="40" value="English" autocomplete="off">
+                  <small class="field-hint">Explanations are written in this language. The maths stays in standard notation.</small>
+                </label>
+              </fieldset>
+            </form>
+            <aside class="summary-card" aria-label="What you will get">
+              <h3>What you will get</h3>
+              <ul class="outputs">
+                <li><span class="out-icon slides">∑</span><div><strong>Clean equations</strong><small>Every line of the photo, typed out properly, to copy.</small></div></li>
+                <li><span class="out-icon guide">▤</span><div><strong>Step-by-step solution</strong><small>Each step explained in simple words, then the final answer.</small></div></li>
+                <li><span class="out-icon video">✓</span><div><strong>Check of your working</strong><small>Mistakes are pointed out with the fix. Two practice problems to try.</small></div></li>
+              </ul>
+              <button class="primary-button" type="submit" form="maths-form" id="submit-maths"><span>Explain it</span><span aria-hidden="true">→</span></button>
+              <p class="fine-print">Usually ready in under a minute.</p>
+            </aside>
+          </div>
+          <div class="panel list-panel"><div class="panel-head"><h3>Earlier photos</h3></div><div id="maths-list" class="lesson-rows"></div></div>
+        </section>
+
+        <!-- Classes: teachers create and share; students join and open -->
+        <section class="page hidden" data-page="classes">
+          <div class="page-head">
+            <div>
+              <span class="overline">CLASSES</span>
+              <h2 class="classes-label">My classes</h2>
+              <p class="staff-only">Create a class and share its link or QR code. Students join with one tap, then see the lessons, videos, quizzes and assignments you share.</p>
+              <p class="student-only">Join your teacher's class to see the lessons, videos, quizzes and assignments they share.</p>
+            </div>
+          </div>
+          <form id="class-create-form" class="form-card staff-only">
+            <legend><b>+</b> New class</legend>
+            <div class="field-row">
+              <label class="field">Class name
+                <input id="class-name" required maxlength="200" placeholder="e.g. BBA Section A, 2026">
+              </label>
+              <label class="field"><span class="label-line">Subject <span class="optional">optional</span></span>
+                <input id="class-subject" maxlength="200" placeholder="e.g. Corporate Finance">
+              </label>
+            </div>
+            <div class="button-row"><button class="secondary-button" type="submit">Create class</button></div>
+          </form>
+          <form id="class-join-form" class="form-card student-only">
+            <legend><b>+</b> Join a class</legend>
+            <div class="field-row">
+              <label class="field">Join code
+                <input id="join-code" required maxlength="64" autocomplete="off" placeholder="e.g. K7Q2MX" class="code-input">
+              </label>
+              <label class="field"><span class="label-line">Your name <span class="optional">as your teacher knows you</span></span>
+                <input id="join-name" maxlength="120" placeholder="e.g. Asha Roy">
+              </label>
+            </div>
+            <div class="button-row"><button class="secondary-button" type="submit">Join</button></div>
+            <p id="join-message" class="form-message" role="status"></p>
+          </form>
+          <div id="class-list" class="card-grid"></div>
+        </section>
+
+        <!-- One class -->
+        <section class="page hidden" data-page="class">
+          <button class="back-link" data-go="classes">← Classes</button>
+          <div class="lesson-head">
+            <div>
+              <span class="overline" id="class-kicker">CLASS</span>
+              <h2 id="class-title">Class</h2>
+              <p id="class-meta" class="lesson-meta"></p>
+            </div>
+            <div class="head-actions">
+              <button class="secondary-button staff-only" id="class-archive" type="button">Archive</button>
+              <button class="secondary-button student-only" id="class-leave" type="button">Leave class</button>
+            </div>
+          </div>
+          <p id="class-message" class="notice hidden" role="status"></p>
+
+          <div class="class-layout staff-only">
+            <div class="panel share-panel" id="class-share-panel">
+              <h3>Invite students</h3>
+              <div class="share-body">
+                <img id="class-qr" class="qr" alt="QR code to join this class">
+                <div class="share-details">
+                  <span class="share-label">Join code</span>
+                  <strong id="class-code" class="big-code"></strong>
+                  <span class="share-label">Share link</span>
+                  <div class="copy-row"><input id="class-link" readonly aria-label="Share link"><button class="secondary-button" type="button" data-copy="#class-link">Copy</button></div>
+                  <label class="toggle compact"><input id="class-joining" type="checkbox"><span class="switch" aria-hidden="true"></span><span><strong>Accept new students</strong></span></label>
+                  <div class="button-row">
+                    <button class="text-button" type="button" id="class-fullscreen">Show QR full screen</button>
+                    <button class="text-button" type="button" id="class-new-link">Make a new link</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><h3>Students</h3><span id="class-member-count" class="score"></span></div>
+              <div id="class-members" class="member-list"></div>
+            </div>
+          </div>
+
+          <div class="panel staff-only">
+            <div class="panel-head"><h3>Share with this class</h3></div>
+            <form id="class-share-form" class="share-form">
+              <select id="share-item" aria-label="What to share"></select>
+              <input id="share-note" maxlength="1000" placeholder="Note for students (optional)" aria-label="Note for students">
+              <button class="secondary-button" type="submit">Share</button>
+            </form>
+            <p class="field-hint">Students get the slides and video of a lesson, never your teacher's guide.</p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h3>Shared with the class</h3></div>
+            <div id="class-shares" class="share-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><h3>Assignments</h3></div>
+            <div id="class-assignments" class="lesson-rows"></div>
+            <details class="new-assignment staff-only" id="assignment-details">
+              <summary class="secondary-button">+ New assignment</summary>
+              <form id="assignment-form" class="lesson-form">
+                <label class="field">Title <input id="as-title" required maxlength="300" placeholder="e.g. Unit 2 written answer"></label>
+                <label class="field">Question <textarea id="as-question" required maxlength="8000" placeholder="The question exactly as students should see it"></textarea></label>
+                <div class="field-row">
+                  <label class="field"><span class="label-line">Model answer <span class="optional">optional, improves marking</span></span><textarea id="as-model" maxlength="8000"></textarea></label>
+                  <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="as-rubric" maxlength="8000" placeholder="e.g. Definition 2 marks; example 3 marks; diagram 2 marks; conclusion 3 marks"></textarea></label>
+                </div>
+                <div class="field-row">
+                  <label class="field">Total marks <input id="as-marks" type="number" min="1" max="1000" value="10" required></label>
+                  <label class="field">Feedback language <input id="as-language" list="language-options" maxlength="40" value="English"></label>
+                </div>
+                <button class="primary-button" type="submit"><span>Create assignment</span><span aria-hidden="true">→</span></button>
+              </form>
+            </details>
+          </div>
+        </section>
+
+        <!-- Joining a class from a share link -->
+        <section class="page hidden" data-page="join">
+          <div class="join-card panel">
+            <span class="overline">JOIN A CLASS</span>
+            <h2 id="join-title">Joining...</h2>
+            <p id="join-meta" class="lesson-meta"></p>
+            <form id="join-confirm-form" class="lesson-form hidden">
+              <label class="field"><span class="label-line">Your name <span class="optional">as your teacher knows you</span></span>
+                <input id="join-confirm-name" maxlength="120" placeholder="e.g. Asha Roy">
+              </label>
+              <button class="primary-button" type="submit"><span>Join this class</span><span aria-hidden="true">→</span></button>
+            </form>
+            <p id="join-confirm-message" class="form-message" role="status"></p>
+          </div>
+        </section>
+
+        <!-- Live quizzes -->
+        <section class="page hidden" data-page="quizzes">
+          <div class="page-head">
+            <div>
+              <span class="overline">LIVE QUIZ</span>
+              <h2>Live quizzes</h2>
+              <p>Make a quiz, put its QR code on the screen, and watch the answers come in. Students answer on their phones without signing in.</p>
+            </div>
+          </div>
+          <div class="create-grid">
+            <form id="quiz-form" class="lesson-form">
+              <fieldset class="form-card">
+                <legend><b>1</b> Where do the questions come from?</legend>
+                <div class="segmented" role="radiogroup" aria-label="Question source">
+                  <label><input type="radio" name="quiz-source" value="topic" checked><span>AI writes them</span></label>
+                  <label><input type="radio" name="quiz-source" value="lesson"><span>From a lesson</span></label>
+                  <label><input type="radio" name="quiz-source" value="manual"><span>I'll type them</span></label>
+                </div>
+                <div class="quiz-source" data-source="topic">
+                  <label class="field">Topic <input id="quiz-topic" maxlength="500" placeholder="e.g. Photosynthesis, Newton's laws, Fundamental Rights"></label>
+                  <div class="field-row">
+                    <label class="field">Level
+                      <select id="quiz-level"><option value="introductory">Introductory</option><option value="intermediate" selected>Intermediate</option><option value="advanced">Advanced</option></select>
+                    </label>
+                    <label class="field">Language <input id="quiz-language" list="language-options" maxlength="40" value="English"></label>
+                  </div>
+                  <label class="field"><span class="label-line">Anything to focus on? <span class="optional">optional</span></span>
+                    <input id="quiz-instructions" maxlength="2000" placeholder="e.g. Only chapters 3 and 4; include two numerical questions">
+                  </label>
+                </div>
+                <div class="quiz-source hidden" data-source="lesson">
+                  <label class="field">Lesson <select id="quiz-lesson"></select></label>
+                  <small class="field-hint">Uses the multiple-choice questions already written for that lesson.</small>
+                </div>
+                <div class="quiz-source hidden" data-source="manual">
+                  <p class="field-hint">You'll type the questions on the next screen.</p>
+                </div>
+              </fieldset>
+              <fieldset class="form-card">
+                <legend><b>2</b> Details</legend>
+                <div class="field-row">
+                  <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="quiz-title" maxlength="300" placeholder="e.g. Monday warm-up"></label>
+                  <label class="field">Number of questions <input id="quiz-count" type="number" min="1" max="30" value="10"></label>
+                </div>
+                <label class="field"><span class="label-line">Class <span class="optional">optional; also lists it on the class page</span></span><select id="quiz-class"></select></label>
+              </fieldset>
+            </form>
+            <aside class="summary-card" aria-label="How it works">
+              <h3>How it works</h3>
+              <ul class="outputs">
+                <li><span class="out-icon slides">1</span><div><strong>Check the questions</strong><small>Edit or remove any question before you start.</small></div></li>
+                <li><span class="out-icon guide">2</span><div><strong>Open the quiz</strong><small>Show the QR code. Students scan it and type their name.</small></div></li>
+                <li><span class="out-icon video">3</span><div><strong>See the results live</strong><small>Which questions the class found hard, and a results file to download.</small></div></li>
+              </ul>
+              <button class="primary-button" type="submit" form="quiz-form" id="submit-quiz"><span>Make the quiz</span><span aria-hidden="true">→</span></button>
+              <p class="fine-print">AI questions take about 20 seconds.</p>
+            </aside>
+          </div>
+          <div class="panel list-panel"><div class="panel-head"><h3>Your quizzes</h3></div><div id="quiz-list" class="lesson-rows"></div></div>
+        </section>
+
+        <!-- One quiz: edit, present, live results -->
+        <section class="page hidden" data-page="quiz">
+          <button class="back-link" data-go="quizzes">← Live quizzes</button>
+          <div class="lesson-head">
+            <div>
+              <span class="overline" id="quiz-kicker">QUIZ</span>
+              <h2 id="quiz-heading">Quiz</h2>
+              <p id="quiz-meta" class="lesson-meta"></p>
+            </div>
+            <div class="head-actions" id="quiz-actions"></div>
+          </div>
+          <p id="quiz-message" class="notice hidden" role="status"></p>
+
+          <div id="quiz-editor" class="hidden">
+            <div class="panel">
+              <div class="panel-head"><h3>Questions</h3><button class="text-button" type="button" id="quiz-add-question">+ Add a question</button></div>
+              <label class="field quiz-title-field">Title <input id="quiz-edit-title" maxlength="300"></label>
+              <ol id="quiz-questions" class="question-editor"></ol>
+              <label class="toggle compact"><input id="quiz-shuffle" type="checkbox" checked><span class="switch" aria-hidden="true"></span><span><strong>Shuffle the options on each phone</strong><small>Makes copying from a neighbour harder.</small></span></label>
+              <div class="button-row end"><button class="secondary-button" type="button" id="quiz-save">Save changes</button></div>
+            </div>
+          </div>
+
+          <div id="quiz-live" class="hidden">
+            <div class="quiz-stage" id="quiz-stage">
+              <div class="stage-qr"><img id="quiz-qr" class="qr" alt="QR code to open the quiz"></div>
+              <div class="stage-info">
+                <span class="share-label">Scan the code, or open</span>
+                <strong id="quiz-url" class="stage-url"></strong>
+                <span class="share-label">Quiz code</span>
+                <strong id="quiz-code" class="big-code"></strong>
+                <div class="stage-count"><b id="quiz-count-live">0</b><span>answers in</span></div>
+                <button class="text-button stage-full" type="button" id="quiz-fullscreen">Full screen</button>
+              </div>
+            </div>
+            <div class="preview-grid quiz-results">
+              <div class="panel">
+                <div class="panel-head"><h3>How the class did</h3><span id="quiz-average" class="score"></span></div>
+                <ol id="quiz-stats" class="question-stats"></ol>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><h3>Students</h3>
+                  <label class="inline-check"><input type="checkbox" id="quiz-hide-names"> Hide names</label></div>
+                <ol id="quiz-board" class="leaderboard"></ol>
+                <a id="quiz-csv" class="secondary-button download-link" href="#" download>Download results (CSV)</a>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- AI grading of uploaded answer sheets -->
+        <section class="page hidden" data-page="grade">
+          <div class="page-head">
+            <div>
+              <span class="overline">AI GRADING</span>
+              <h2>Grade answers</h2>
+              <p>Upload students' answers: photos of handwritten sheets, scanned PDFs, Word or text files. AI suggests marks and feedback against one marking scheme; you check and decide.</p>
+            </div>
+          </div>
+          <div class="create-grid">
+            <form id="grade-form" class="lesson-form">
+              <fieldset class="form-card">
+                <legend><b>1</b> The question</legend>
+                <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="grade-title" maxlength="300" placeholder="e.g. Class test 2, question 4"></label>
+                <label class="field">Question <textarea id="grade-question" required maxlength="8000" placeholder="The question as students saw it"></textarea></label>
+                <div class="field-row">
+                  <label class="field"><span class="label-line">Model answer <span class="optional">optional</span></span><textarea id="grade-model" maxlength="8000"></textarea></label>
+                  <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="grade-rubric" maxlength="8000" placeholder="e.g. Formula 2 marks; substitution 2 marks; answer with units 1 mark"></textarea></label>
+                </div>
+                <div class="field-row">
+                  <label class="field">Total marks <input id="grade-marks" type="number" min="1" max="1000" value="10" required></label>
+                  <label class="field">Feedback language <input id="grade-language" list="language-options" maxlength="40" value="English"></label>
+                </div>
+              </fieldset>
+              <fieldset class="form-card">
+                <legend><b>2</b> Students' answers</legend>
+                <label class="drop-zone" id="grade-drop">
+                  <input id="grade-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md">
+                  <span class="drop-icon">⇪</span>
+                  <strong id="grade-label">Choose answer files or drag them here</strong>
+                  <small>Name each file after the student, e.g. "Asha Roy.jpg". Several pages: "Asha Roy page 1.jpg", "Asha Roy page 2.jpg".</small>
+                </label>
+                <ul id="grade-file-list" class="file-chips"></ul>
+              </fieldset>
+            </form>
+            <aside class="summary-card" aria-label="What you will get">
+              <h3>What you will get</h3>
+              <ul class="outputs">
+                <li><span class="out-icon slides">✓</span><div><strong>Marks for every student</strong><small>Split by criterion. Answers it was unsure about are flagged for you.</small></div></li>
+                <li><span class="out-icon guide">▤</span><div><strong>Feedback sheets</strong><small>Word file with a page of feedback per student, to check and print.</small></div></li>
+                <li><span class="out-icon video">▦</span><div><strong>Marks sheet</strong><small>CSV that opens in Excel or Google Sheets.</small></div></li>
+              </ul>
+              <p class="materials-note">For answers students submit through a class, open the assignment in the class instead.</p>
+              <button class="primary-button" type="submit" form="grade-form" id="submit-grade"><span>Mark the answers</span><span aria-hidden="true">→</span></button>
+              <p class="fine-print">About 10 to 30 seconds per student, four at a time.</p>
+            </aside>
+          </div>
+          <div class="panel list-panel"><div class="panel-head"><h3>Earlier marking</h3></div><div id="grade-list" class="lesson-rows"></div></div>
+        </section>
+
+        <!-- One assignment: students submit; teachers mark -->
+        <section class="page hidden" data-page="assignment">
+          <button class="back-link" id="assignment-back" data-go="classes">← Class</button>
+          <div class="lesson-head">
+            <div>
+              <span class="overline" id="assignment-kicker">ASSIGNMENT</span>
+              <h2 id="assignment-title">Assignment</h2>
+              <p id="assignment-meta" class="lesson-meta"></p>
+            </div>
+            <div class="head-actions staff-only" id="assignment-actions"></div>
+          </div>
+          <p id="assignment-message" class="notice hidden" role="status"></p>
+          <div class="panel"><h3 class="panel-title">Question</h3><div id="assignment-question" class="question-text"></div></div>
+
+          <div class="student-only">
+            <div id="assignment-grade"></div>
+            <form id="submission-form" class="form-card">
+              <legend><b>✎</b> Your answer</legend>
+              <label class="field"><span class="label-line">Type your answer <span class="optional">or attach photos below</span></span>
+                <textarea id="submission-text" maxlength="20000"></textarea>
+              </label>
+              <label class="drop-zone compact" id="submission-drop">
+                <input id="submission-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt">
+                <span class="drop-icon">⇪</span>
+                <strong id="submission-label">Add photos of your written answer</strong>
+                <small>Up to 6 photos or files · a new submission replaces your earlier one</small>
+              </label>
+              <p id="submission-current" class="field-hint"></p>
+              <button class="primary-button" type="submit" id="submit-answer"><span>Submit answer</span><span aria-hidden="true">→</span></button>
+            </form>
+          </div>
+
+          <div class="panel staff-only">
+            <div class="panel-head"><h3>Answers</h3><span id="assignment-count" class="score"></span></div>
+            <div id="submission-table" class="submission-list"></div>
+            <p id="assignment-missing" class="field-hint"></p>
+          </div>
+        </section>
+
+        <!-- Full-screen QR for projecting -->
+        <div id="qr-overlay" class="qr-overlay hidden" role="dialog" aria-label="QR code">
+          <button class="qr-close" type="button" aria-label="Close">×</button>
+          <img id="qr-overlay-image" alt="">
+          <strong id="qr-overlay-code"></strong>
+          <span id="qr-overlay-url"></span>
+        </div>
+
         <!-- One lesson or review: progress, downloads, preview -->
         <section class="page hidden" data-page="lesson">
           <button class="back-link" data-go="lessons">← My lessons</button>
@@ -395,6 +905,15 @@
           </ol>
 
           <p id="lesson-message" class="notice hidden" role="status"></p>
+
+          <div id="picture-result" class="picture-result hidden">
+            <video id="picture-video" controls playsinline preload="metadata"></video>
+            <div class="panel picture-map-panel">
+              <h3>Labelled picture</h3>
+              <div id="picture-map" class="picture-map"></div>
+              <ol id="picture-parts" class="picture-parts"></ol>
+            </div>
+          </div>
 
           <div id="downloads" class="download-groups hidden">
             <section>
@@ -448,7 +967,8 @@
             <div>
               <span class="overline">KNOWLEDGE BASE</span>
               <h2>Uploaded files</h2>
-              <p>Lessons draw on your course materials first. Paper reviews compare manuscripts with your research papers.</p>
+              <p class="teacher-only">Lessons draw on your course materials first: lecture notes, textbooks and case studies.</p>
+              <p class="research-only">Paper reviews compare your manuscript with the research papers you upload here.</p>
             </div>
           </div>
 
@@ -461,13 +981,7 @@
             </label>
             <div class="upload-side">
               <label class="field">What kind of material is it?
-                <select id="collection">
-                  <option value="previous_notes">Lecture notes</option>
-                  <option value="books">Textbook or book chapter</option>
-                  <option value="case_studies">Case study</option>
-                  <option value="research_papers">Research paper (for comparisons in reviews)</option>
-                  <option value="manuscripts">Manuscript to review</option>
-                </select>
+                <select id="collection"></select>
               </label>
               <button class="primary-button" type="submit"><span>Upload</span><span aria-hidden="true">↑</span></button>
               <p id="upload-message" class="upload-message" role="status"></p>
@@ -483,6 +997,46 @@
     </div>
   </section>
 
-  <script src="/static/app.js?v=20261102-reconnect"></script>
+  <datalist id="language-options">
+    <option value="English"></option>
+    <option value="Hindi"></option>
+    <option value="Bengali"></option>
+    <option value="Tamil"></option>
+    <option value="Telugu"></option>
+    <option value="Marathi"></option>
+    <option value="Gujarati"></option>
+    <option value="Kannada"></option>
+    <option value="Malayalam"></option>
+    <option value="Punjabi"></option>
+    <option value="Odia"></option>
+    <option value="Urdu"></option>
+    <option value="Assamese"></option>
+    <option value="Nepali"></option>
+    <option value="Sanskrit"></option>
+    <option value="Konkani"></option>
+    <option value="Maithili"></option>
+    <option value="Santali"></option>
+    <option value="Manipuri"></option>
+    <option value="Sindhi"></option>
+    <option value="Kashmiri"></option>
+    <option value="Dogri"></option>
+    <option value="Bodo"></option>
+    <option value="Arabic"></option>
+    <option value="Chinese"></option>
+    <option value="Japanese"></option>
+    <option value="Korean"></option>
+    <option value="French"></option>
+    <option value="German"></option>
+    <option value="Spanish"></option>
+    <option value="Portuguese"></option>
+    <option value="Russian"></option>
+    <option value="Indonesian"></option>
+    <option value="Thai"></option>
+    <option value="Vietnamese"></option>
+    <option value="Turkish"></option>
+    <option value="Persian"></option>
+    <option value="Swahili"></option>
+  </datalist>
+  <script src="/static/app.js?v=20261204-workspaces"></script>
 </body>
 </html>

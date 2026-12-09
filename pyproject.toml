@@ -23,6 +23,13 @@ dependencies = [
   "PyMuPDF>=1.26.0",
   "pytesseract>=0.3.13",
   "alembic>=1.16.0",
+  # Lessons and videos in any language: text shaping for Indian and other scripts, font merging.
+  "uharfbuzz>=0.40.0",
+  "freetype-py>=2.5.0",
+  "fonttools>=4.50.0",
+  # Phase 3 classroom tools: QR codes for quizzes and class links; maths shown as MathML.
+  "qrcode>=8.0",
+  "latex2mathml>=3.77",
 ]
 
 [project.optional-dependencies]
