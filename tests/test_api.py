@@ -127,7 +127,7 @@ def test_unverified_ses_user_must_register_before_otp(monkeypatch) -> None:
         response = client.post("/api/auth/request-otp", json={"email": "pending-prof@example.edu"})
 
     assert response.status_code == 403
-    assert "New User Registration" in response.json()["detail"]
+    assert "Verify your email first" in response.json()["detail"]
     assert created == []
 
 

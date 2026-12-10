@@ -109,8 +109,8 @@ class AuthService:
                 raise HTTPException(
                     status_code=403,
                     detail=(
-                        "This email is not verified yet. Use New User Registration first, "
-                        "then request OTP after clicking the AWS verification link."
+                        "This email is not verified yet. Use \"New here? Verify your email first\", "
+                        "click the link in the email we send, then request your sign-in code."
                     ),
                 )
             self._ensure_user(db, email, role)
@@ -157,8 +157,8 @@ class AuthService:
         return OTPRequestResult(
             email=email,
             message=(
-                "AWS SES verification email requested. Open that email and click the "
-                "verification link, then return here and request your OTP."
+                "We've sent you a verification email. Open it and click the link, then come back "
+                "here and request your sign-in code."
             ),
             status="verification_required",
             delivery="verification-email",
@@ -301,7 +301,7 @@ class AuthService:
                 self._save_email_verification(db, email, status=status, provider="ses", detail=detail)
                 raise HTTPException(
                     status_code=503,
-                    detail="Unable to start AWS SES email verification. Please try again later.",
+                    detail="We could not send the verification email. Please try again later.",
                 ) from exc
         self._save_email_verification(db, email, status=status, provider="ses", detail=detail)
         return status

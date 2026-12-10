@@ -772,9 +772,12 @@ Link every scene to the one before it ("Now that you know X, ...") so the video 
 explanation, not a list of facts.
 
 Language: write every narration, title, section, bullet, visual element and takeaway in
-video_requirements.language. Use the words a good teacher of that language would use in class; when a
-technical term is usually said in English, give the English term in brackets after it the first
-time. Keep formulas, symbols, numbers and units as they are. The illustration, animation and
+video_requirements.language. Use the words a good teacher of that language would use in class.
+On screen (titles, bullets, labels), when a technical term is usually said in English, you may give
+the English term in brackets after it the first time. In narration never use brackets: say each
+term once, the way a teacher says it aloud (the English word itself if that is how it is said in
+class); never say a term and then its translation or English form. Keep formulas, symbols,
+numbers and units as they are. The illustration, animation and
 cinematic fields are instructions for other software: always write those three in English.
 
 Design this as a multimedia video overview rather than a recorded slide deck. Viewers should SEE
@@ -1170,6 +1173,8 @@ def _apply_narration_budget(scenes: list[VideoScene], *, max_minutes: int) -> li
 
 
 def _create_narration(text: str, path: Path) -> None:
+    # Say each term once: drop "(English term)" glosses after translated words, and repeats.
+    text = languages.spoken_text(text) or text
     if settings.video_tts_provider == "elevenlabs":
         _create_elevenlabs_narration(text, path)
         return

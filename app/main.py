@@ -5,12 +5,14 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
 
 from app.api.classroom import router as classroom_router
 from app.api.routes import resume_interrupted_jobs, router, run_agent_job
 from app.core.config import settings
 from app.core.database import create_schema
+from app.core.user_messages import public_message
 
 
 @asynccontextmanager
@@ -48,15 +50,20 @@ def spa_response() -> FileResponse:
     return response
 
 
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    """Error responses keep their status, with technical details replaced by plain words."""
+    detail = public_message(exc.detail) if isinstance(exc.detail, str) else exc.detail
+    return JSONResponse(status_code=exc.status_code, content={"detail": detail}, headers=exc.headers)
+
+
 @app.exception_handler(Exception)
 async def api_exception_handler(request: Request, exc: Exception):
     if request.url.path.startswith("/api/"):
+        logging.getLogger("professor_ai").exception("Unexpected error on %s", request.url.path)
         return JSONResponse(
             status_code=500,
-            content={
-                "detail": "The Professor AI service hit an unexpected error. Please retry.",
-                "error_type": exc.__class__.__name__,
-            },
+            content={"detail": "Something went wrong on our side. Please try again."},
         )
     raise exc
 

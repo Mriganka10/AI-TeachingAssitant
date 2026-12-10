@@ -120,8 +120,10 @@ Rules:
   must contain no text. intro_motion_prompt does the same for an opening 3D orbit of the whole
   picture.
 - Write title, subject_area, picture_kind, every narration, name, fact, key point and problem in
-  the requested language, the way a good teacher of that language speaks. When a technical term is
-  usually said in English, give it in brackets after the translated term the first time. Write
+  the requested language, the way a good teacher of that language speaks. In names and facts
+  (on screen), when a technical term is usually said in English, you may give it in brackets after
+  the translated term. In narration (spoken aloud) never use brackets and say each term only once,
+  the way a teacher says it in class; never repeat a term in another form or language. Write
   motion_prompt and intro_motion_prompt in English (they are instructions for video software).
 - If the picture is blank, unreadable or unsafe to explain to a student, set can_explain to false
   and explain why in problem; otherwise leave problem empty.
