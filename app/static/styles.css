@@ -364,6 +364,8 @@ body:not(.role-student) .student-only, body.role-student .staff-only { display: 
 .picture-preview { max-width: 100%; max-height: 220px; border-radius: 10px; object-fit: contain; box-shadow: var(--shadow); }
 .picture-result { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 18px; align-items: start; margin: 18px 0; }
 .picture-result video { width: 100%; border-radius: var(--radius); background: #06162a; box-shadow: var(--shadow); }
+.picture-player { display: grid; gap: 12px; min-width: 0; }
+.picture-player video { display: block; }
 .picture-map-panel h3 { margin-top: 0; }
 .picture-map { position: relative; line-height: 0; }
 .picture-map img { width: 100%; border-radius: 10px; }

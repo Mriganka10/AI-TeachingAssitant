@@ -181,6 +181,27 @@ def is_english(language: object) -> bool:
     return normalize_language(language).casefold() in {"english", "en", "eng"}
 
 
+# "(Cerebrum)", "[Photosynthesis]": an English gloss after a translated term. Two or more letters,
+# so formulas such as "(x + 1)" or labels such as "(a)" are left alone.
+_ENGLISH_GLOSS = re.compile(r"\s*[(\[]\s*[A-Za-z][A-Za-z .,'’/&-]*[A-Za-z.]\s*[)\]]")
+
+
+def spoken_text(text: str, language: object | None = None) -> str:
+    """Narration as it should be spoken.
+
+    Lessons in other languages show an English term in brackets after the translated one, such
+    as "সেরিব্রাম (Cerebrum)". Read aloud, that says the same word twice, because the translated
+    term is often the English word in another script. The brackets stay on screen; the voice
+    says the term once. Doubled words are left alone: in many languages they are normal speech
+    ("ধীরে ধীরে", "धीरे धीरे").
+    """
+    language = current_language() if language is None else language
+    spoken = str(text or "")
+    if not is_english(language):
+        spoken = _ENGLISH_GLOSS.sub("", spoken)
+    return re.sub(r"[ \t]{2,}", " ", spoken).strip()
+
+
 def script_for_language(language: object) -> str:
     """The script a language is usually written in ("latin" when unknown or Latin-based)."""
     name = normalize_language(language).casefold()
@@ -400,6 +421,11 @@ def font_file(script: str = "latin", bold: bool = False) -> str | None:
                 break
         if chosen is None and _system_search(script):
             chosen = Path(_system_search(script)[0])
+    if chosen is None and bold and script != "latin":
+        # No bold font covers this script (common on Windows): use the regular one. pil_font
+        # thickens it so headings still look bold. Never fall back to an English-only font,
+        # which would draw the letters as empty boxes.
+        return font_file(script, False)
     if chosen is None:
         return None
     if script == "latin" or _covers(str(chosen), "Aa1"):
@@ -458,16 +484,26 @@ def pil_font(size: int, *, bold: bool = False, script: str | None = None):
     from PIL import ImageFont
 
     script = script or current_script()
-    path = font_file(script, bold) or (font_file("latin", bold) if script != "latin" else None)
+    path = font_file(script, bold)
+    if path is None and script != "latin":
+        # Only when no font covers the script at all (the video checks this before it starts).
+        path = font_file("latin", bold)
     if path is None:
         return ImageFont.load_default()
-    return _load(path, size, script in COMPLEX_SCRIPTS)
+    # A bold heading whose script has no bold font installed: thicken the regular letters.
+    fake_bold = bold and script != "latin" and path == font_file(script, False)
+    return _load(path, size, script in COMPLEX_SCRIPTS, fake_bold)
 
 
 @lru_cache(maxsize=128)
-def _load(path: str, size: int, complex_script: bool):
+def _load(path: str, size: int, complex_script: bool, fake_bold: bool = False):
     from PIL import ImageFont, features
 
+    if fake_bold:
+        try:
+            return ShapedFont(path, size, embolden=True)
+        except ImportError:
+            pass  # without freetype-py the regular weight is used: readable, just not bold
     if not complex_script:
         return ImageFont.truetype(path, size=size)
     if features.check("raqm"):
@@ -488,7 +524,7 @@ def _shaped_font_class():
     class _ShapedFont(ImageFont.FreeTypeFont):
         """A Pillow font that shapes with HarfBuzz and renders glyphs with FreeType."""
 
-        def __init__(self, path: str, size: int) -> None:
+        def __init__(self, path: str, size: int, embolden: bool = False) -> None:
             import freetype
             import uharfbuzz
 
@@ -506,6 +542,8 @@ def _shaped_font_class():
             self._descent = -metrics.descender / 64
             self._lock = threading.Lock()
             self._shape_cache: dict[str, tuple] = {}
+            # Synthetic bold: grow each outline by about 1/24 of the size (26.6 fixed point).
+            self._embolden = max(64, int(size * 64 / 24)) if embolden else 0
 
         def _shape(self, text: str):
             cached = self._shape_cache.get(text)
@@ -552,11 +590,18 @@ def _shaped_font_class():
                      stroke_width=0, anchor=None, ink=0, start=None, *args, **kwargs):
             glyphs, width = self._shape(str(text))
             height = round(self._ascent + self._descent) + 2
-            canvas = Image.new("L", (max(1, int(width) + 4), max(1, height)), 0)
+            spread = self._embolden // 64 + 1 if self._embolden else 0
+            canvas = Image.new("L", (max(1, int(width) + 4 + spread), max(1, height + spread)), 0)
             pen = 0.0
             with self._lock:
                 for glyph, advance, x_offset, y_offset in glyphs:
                     self._ft.load_glyph(glyph, self._ft_module.FT_LOAD_DEFAULT)
+                    if self._embolden:
+                        import ctypes
+
+                        self._ft_module.raw.FT_Outline_Embolden(
+                            ctypes.byref(self._ft.glyph.outline._FT_Outline), self._embolden
+                        )
                     self._ft.glyph.render(self._ft_module.FT_RENDER_MODE_NORMAL)
                     bitmap = self._ft.glyph.bitmap
                     if bitmap.width and bitmap.rows:
@@ -586,10 +631,10 @@ def _shaped_font_class():
 class _ShapedFontFactory:
     _cls = None
 
-    def __call__(self, path: str, size: int):
+    def __call__(self, path: str, size: int, embolden: bool = False):
         if _ShapedFontFactory._cls is None:
             _ShapedFontFactory._cls = _shaped_font_class()
-        return _ShapedFontFactory._cls(path, size)
+        return _ShapedFontFactory._cls(path, size, embolden)
 
 
 ShapedFont = _ShapedFontFactory()

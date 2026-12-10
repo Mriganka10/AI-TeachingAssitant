@@ -142,10 +142,8 @@ def _create_video(
                 path = workspace / f"motion-{index:02d}.mp4"
                 pending[index] = pool.submit(omni.generate_shot, image_bytes, prompt, path, deadline=deadline)
         else:
-            warning = (
-                "AI motion shots need a Gemini API key with billing. This video uses the 3D camera "
-                "tour instead."
-            )
+            logger.info("AI motion shots skipped: no video AI key configured.")
+            warning = "AI motion shots are not available right now, so this video uses the 3D camera tour."
 
     try:
         record_narration(shots, workspace)
@@ -258,11 +256,8 @@ def collect_motion(shots: list[Shot], pending: dict[int, Future], ffmpeg: str) -
     if made == len(pending):
         return None
     if made == 0:
-        reason = reasons[0] if reasons else "unknown reason"
-        return (
-            "The AI motion shots could not be made, so this video uses the 3D camera tour. "
-            f"Reason: {reason}"
-        )[:600]
+        # The reasons (keys, billing, provider errors) are in the log above, not for the viewer.
+        return "AI motion shots are not available right now, so this video uses the 3D camera tour."
     return f"{made} of {len(pending)} AI motion shots were made; the rest of the video uses the 3D camera tour."
 
 

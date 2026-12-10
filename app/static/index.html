@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Professor AI · Teaching and Research Workspace</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261204-workspaces">
+  <link rel="stylesheet" href="/static/styles.css?v=20261210-plain-ui">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
@@ -97,7 +97,7 @@
 
         <div class="trust-note">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"></path></svg>
-          <span>Your workspace is private, encrypted, and kept separate from other institutions.</span>
+          <span>Your workspace is private and kept separate from other institutions.</span>
         </div>
       </div>
       <p class="legal">By continuing, you agree to the platform terms and privacy policy.</p>
@@ -396,7 +396,7 @@
                 <label class="toggle">
                   <input id="review-web" type="checkbox" checked>
                   <span class="switch" aria-hidden="true"></span>
-                  <span><strong>Add recent literature</strong><small>Finds recent published work the paper is missing. Only references confirmed in Crossref or arXiv are cited.</small></span>
+                  <span><strong>Add recent literature</strong><small>Finds recent published work the paper is missing. Only references that can be verified are cited.</small></span>
                 </label>
               </fieldset>
             </form>
@@ -466,7 +466,7 @@
                   </label>
                   <label class="mode-card">
                     <input type="radio" name="explain-mode" value="motion">
-                    <span><strong>AI motion video</strong><small>Adds realistic moving 3D shots made by Google's video AI, then labels each part on your picture. Needs Gemini billing; if it is not available you get the 3D camera tour instead.</small></span>
+                    <span><strong>AI motion video</strong><small>Adds realistic moving 3D shots made by AI, then labels each part on your picture. If they are not available, you get the 3D camera tour instead.</small></span>
                   </label>
                 </div>
               </fieldset>
@@ -907,7 +907,10 @@
           <p id="lesson-message" class="notice hidden" role="status"></p>
 
           <div id="picture-result" class="picture-result hidden">
-            <video id="picture-video" controls playsinline preload="metadata"></video>
+            <div class="picture-player">
+              <video id="picture-video" controls playsinline preload="metadata"></video>
+              <div id="picture-download" class="download-list"></div>
+            </div>
             <div class="panel picture-map-panel">
               <h3>Labelled picture</h3>
               <div id="picture-map" class="picture-map"></div>
@@ -1037,6 +1040,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261204-workspaces"></script>
+  <script src="/static/app.js?v=20261210-plain-ui"></script>
 </body>
 </html>

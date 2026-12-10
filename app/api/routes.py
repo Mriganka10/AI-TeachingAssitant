@@ -26,6 +26,7 @@ from app.agents.revision import build_revision
 from app.artifacts.generator import create_artifacts
 from app.artifacts.video import create_teaching_video
 from app.core.audit import audit
+from app.core.user_messages import public_message
 from app.core.auth import CurrentUser, auth_service, current_user, is_student, portal_cookie_name
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
@@ -1166,8 +1167,9 @@ def _serialize_job(db: Session, job: AgentJob, *, include_result: bool = True) -
         "started_at": job.started_at,
         "completed_at": job.completed_at,
         "result": job.result_payload if include_result else None,
-        "error": job.error_message if job.status in {"failed", "artifact_failed"} else None,
-        "warning": job.error_message if job.status == "completed" else None,
+        # Plain words only: technical details (keys, providers, codes) stay in the server log.
+        "error": public_message(job.error_message) if job.status in {"failed", "artifact_failed"} else None,
+        "warning": public_message(job.error_message) if job.status == "completed" else None,
         "artifacts": [
             {
                 "id": item.id,

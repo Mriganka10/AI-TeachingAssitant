@@ -131,7 +131,7 @@ function nonJsonApiMessage(response, raw, url) {
   if ([502, 503, 504].includes(response.status)) {
     return "The service is busy or briefly unavailable. Please try again in a minute.";
   }
-  return `Unexpected server response for ${url}. Please refresh and try again.`;
+  return "Something went wrong. Please refresh the page and try again.";
 }
 
 function escapeHtml(value) {
@@ -376,6 +376,7 @@ function showWorkspace(user) {
     $("#user-avatar").textContent = titleName.charAt(0) || "S";
     $("#workspace-scope").textContent = "Private to you";
     $$(".classes-label").forEach((label) => { label.textContent = "My classes"; });
+    $("#brand-sub").textContent = "Student workspace";
     route();
     return;
   }
@@ -1028,8 +1029,10 @@ function pictureDownloads(job) {
     cards.push(`<div class="download pending"><span class="file-badge">MP4</span>
       <span><strong>Explainer video</strong><small>Being prepared...</small></span></div>`);
   }
-  $("#downloads").classList.toggle("hidden", !cards.length);
-  $("#downloads-teacher").innerHTML = cards.join("");
+  // The download sits right under the video player, not below the labelled picture.
+  $("#picture-download").innerHTML = cards.join("");
+  $("#downloads").classList.add("hidden");
+  $("#downloads-teacher").innerHTML = "";
   $("#downloads-students").innerHTML = "";
   $("#downloads-raw").innerHTML = "";
 }
@@ -1092,7 +1095,7 @@ async function openLesson(jobId) {
         if (!isConnectionError(error) || failures >= 60) throw error;
         failures += 1;
         if (token !== state.pollToken) return;
-        showNotice("Lost connection to the server. Reconnecting... Your work continues on the server.", "warning");
+        showNotice("Connection lost. Reconnecting... Your work is still being prepared.", "warning");
         await sleep(Math.min(10000, 2000 + failures * 1000));
         if (token !== state.pollToken) return;
         continue;
@@ -1107,7 +1110,7 @@ async function openLesson(jobId) {
     if (token !== state.pollToken) return;
     showNotice(
       isConnectionError(error)
-        ? "The server could not be reached. Check that it is running, then reopen this page."
+        ? "We could not connect. Check your internet connection, then reopen this page."
         : error.message,
       "error",
     );
@@ -1125,6 +1128,7 @@ function resetLessonView() {
   $("#lesson-preview").classList.add("hidden");
   $("#raw-data").classList.add("hidden");
   $("#picture-result").classList.add("hidden");
+  $("#picture-download").innerHTML = "";
   $("#picture-map").dataset.key = "";
   $("#picture-video").removeAttribute("src");
   $("#picture-video").dataset.src = "";
@@ -1344,8 +1348,7 @@ function renderReview(job, elapsedSeconds) {
   renderDownloads(job, false);
   renderPreview(result, job);
   if (result) {
-    $("#result").textContent = JSON.stringify(result, null, 2);
-    $("#raw-data").classList.remove("hidden");
+    $("#raw-data").classList.add("hidden");
   }
   if (job.status === "failed") {
     showNotice(job.error || "This paper could not be reviewed. Please try again.", "error");
@@ -1416,8 +1419,7 @@ function renderLesson(job, elapsedSeconds) {
   if (result && (result.mcqs || []).length && !isStudent()) addLessonActions(job);
 
   if (result) {
-    $("#result").textContent = JSON.stringify(result, null, 2);
-    $("#raw-data").classList.remove("hidden");
+    $("#raw-data").classList.add("hidden");
   }
 
   if (job.status === "failed") {

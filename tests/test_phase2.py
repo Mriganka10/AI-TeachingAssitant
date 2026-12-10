@@ -304,3 +304,38 @@ def test_frontend_offers_a_language_on_both_forms() -> None:
     assert '<option value="Bengali">' in page
     assert 'language: $("#teach-language")' in script
     assert 'data.append("language"' in script
+
+
+def test_bold_text_never_falls_back_to_an_english_only_font(monkeypatch):
+    """Windows may have no bold font for a script: headings must still draw the letters."""
+    from PIL import Image, ImageDraw
+
+    from app.core import languages as L
+
+    real = L._candidates
+    monkeypatch.setattr(L, "_candidates", lambda script, bold: [] if bold and script != "latin" else real(script, bold))
+    monkeypatch.setattr(L, "_system_search", lambda script: ())
+    L.font_file.cache_clear()
+    L._load.cache_clear()
+    try:
+        regular = L.font_file("bengali", False)
+        if regular is None:
+            import pytest
+
+            pytest.skip("No Bengali font installed here")
+        assert L.font_file("bengali", True) == regular
+        bold = L.pil_font(40, bold=True, script="bengali")
+        plain = L.pil_font(40, bold=False, script="bengali")
+        assert bold.path == regular
+
+        def ink(font):
+            image = Image.new("L", (600, 80), 0)
+            ImageDraw.Draw(image).text((5, 5), "সেরিব্রাম ও সমন্বয়", font=font, fill=255)
+            return sum(1 for value in image.getdata() if value > 128)
+
+        # Drawn with real Bengali glyphs, and visibly heavier than the regular weight.
+        assert ink(plain) > 1500
+        assert ink(bold) > ink(plain) * 1.15
+    finally:
+        L.font_file.cache_clear()
+        L._load.cache_clear()
