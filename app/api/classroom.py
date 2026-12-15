@@ -9,6 +9,9 @@ Who can do what:
 * Anyone with a quiz's QR code or 6-digit code can take an open quiz on their phone without
   signing in; they type their name. Answers are checked on the server and the correct answers
   are only sent back after submitting.
+* A quiz runs in one of two modes. "self": students answer every question at their own pace.
+  "live": the teacher runs it as a game on the projector - one question at a time with a
+  countdown, points for fast right answers, and a leaderboard after each question.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import secrets
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import (
     APIRouter,
@@ -40,7 +44,12 @@ from sqlalchemy.orm import Session
 from app.agents import quiz as quiz_agent
 from app.agents.grading import ANSWER_SUFFIXES, IMAGE_SUFFIXES
 from app.agents.structured import StructuredCallError
-from app.api.routes import _enqueue_agent, require_teaching_or_student, teacher_user
+from app.api.routes import (
+    _enqueue_agent,
+    collections_for,
+    require_teaching_or_student,
+    teacher_user,
+)
 from app.core.audit import audit
 from app.core.auth import CurrentUser, current_user, is_student
 from app.core.config import settings
@@ -55,6 +64,7 @@ from app.core.models import (
     ClassShare,
     Quiz,
     QuizResponse,
+    SourceDocument,
     Submission,
 )
 from app.core.qr import qr_png
@@ -67,6 +77,8 @@ from app.schemas import (
     ClassShareCreate,
     ClassUpdate,
     GradeEdit,
+    LiveAnswer,
+    LiveStart,
     QuizCreate,
     QuizJoin,
     QuizSubmit,
@@ -541,6 +553,9 @@ def _quiz_view(db: Session, request: Request, quiz: Quiz, *, with_results: bool 
         "source": quiz.source,
         "play_url": public_url(request, f"q/{quiz.code}"),
         "questions": quiz.questions,
+        "mode": quiz.mode or "self",
+        "seconds_per_question": quiz.seconds_per_question or 20,
+        "live": quiz.live,
         "created_at": quiz.created_at,
         "opened_at": quiz.opened_at,
         "closed_at": quiz.closed_at,
@@ -552,6 +567,8 @@ def _quiz_view(db: Session, request: Request, quiz: Quiz, *, with_results: bool 
         total = len(quiz.questions or [])
         view["stats"] = quiz_agent.question_stats(quiz.questions or [], plain)
         view["average"] = round(sum(r.score for r in responses) / len(responses), 1) if responses else None
+        live = (quiz.mode or "self") == "live"
+        order = (lambda r: (-(r.points or 0), -r.score)) if live else (lambda r: (-r.score, r.seconds_taken or 10**9))
         view["responses"] = [
             {
                 "name": item.name,
@@ -559,10 +576,11 @@ def _quiz_view(db: Session, request: Request, quiz: Quiz, *, with_results: bool 
                 "email": item.email,
                 "score": item.score,
                 "total": item.total or total,
+                "points": item.points or 0,
                 "seconds_taken": item.seconds_taken,
                 "submitted_at": item.submitted_at,
             }
-            for item in sorted(responses, key=lambda r: (-r.score, r.seconds_taken or 10**9))
+            for item in sorted(responses, key=order)
         ]
     return view
 
@@ -605,16 +623,22 @@ def create_quiz(
                 level=payload.level,
                 language=language,
                 instructions=payload.instructions,
+                types=payload.types,
             )
         except (quiz_agent.QuizError, StructuredCallError) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         title = payload.title.strip() or title
         source.update({"topic": topic, "level": payload.level, "model": model})
+    return _save_new_quiz(db, request, user, title=title, language=language, source=source,
+                          questions=questions, class_id=payload.class_id)
+
+
+def _save_new_quiz(db: Session, request: Request, user: CurrentUser, *, title: str, language: str,
+                   source: dict, questions: list[dict], class_id: str | None) -> dict:
     if not questions:
         raise HTTPException(status_code=422, detail="The quiz has no usable questions.")
-    class_id = None
-    if payload.class_id:
-        class_id = _owned_class(db, payload.class_id, user).id
+    if class_id:
+        class_id = _owned_class(db, class_id, user).id
     quiz = Quiz(
         tenant_id=user.tenant_id,
         owner_email=user.email,
@@ -639,9 +663,99 @@ def create_quiz(
         request=request,
         entity_type="quiz",
         entity_id=quiz.id,
-        details={"source": payload.source, "questions": len(questions)},
+        details={"source": source.get("type"), "questions": len(questions)},
     )
     return _quiz_view(db, request, quiz)
+
+
+MATERIAL_MAX_MB = 20
+MATERIAL_TYPES = {".png", ".jpg", ".jpeg", ".webp", ".pdf", ".docx", ".txt", ".md"}
+
+
+def _material_from_upload(name: str, raw: bytes) -> tuple[str, list[bytes]]:
+    """(text, page pictures) from a photo of a page, a PDF, a Word or a text file."""
+    from app.agents.grading import answer_image
+    from app.core.documents import extract_text
+
+    suffix = Path(name or "").suffix.lower()
+    if suffix not in MATERIAL_TYPES:
+        raise HTTPException(status_code=415, detail="Use a photo (JPG, PNG), a PDF, a Word file or a text file.")
+    if suffix in {".png", ".jpg", ".jpeg", ".webp"}:
+        try:
+            return "", [answer_image(raw)]
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="This picture could not be read.") from exc
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / f"material{suffix}"
+        path.write_bytes(raw)
+        if suffix == ".pdf":
+            import fitz  # PyMuPDF
+
+            try:
+                with fitz.open(path) as document:
+                    text = "\n".join(page.get_text() for page in list(document)[:60])
+                    pictures: list[bytes] = []
+                    if len(text.strip()) < 200:  # a scanned PDF: read the first pages as pictures
+                        for page in list(document)[:4]:
+                            pixmap = page.get_pixmap(dpi=130)
+                            pictures.append(answer_image(pixmap.tobytes("png")))
+            except Exception as exc:
+                raise HTTPException(status_code=422, detail="This PDF could not be opened.") from exc
+            return text, pictures
+        try:
+            return extract_text(path), []
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="This file could not be read.") from exc
+
+
+@router.post("/quizzes/from-material")
+async def create_quiz_from_material(
+    request: Request,
+    file: UploadFile | None = File(default=None),
+    document_id: str = Form(default="", max_length=64),
+    title: str = Form(default="", max_length=300),
+    count: int = Form(default=10, ge=1, le=30),
+    level: str = Form(default="intermediate", max_length=20),
+    language: str = Form(default="English", max_length=40),
+    instructions: str = Form(default="", max_length=2000),
+    types: str = Form(default="choice", max_length=60),
+    class_id: str = Form(default="", max_length=64),
+    user: CurrentUser = Depends(teacher_user),
+    db: Session = Depends(get_db),
+):
+    """AI writes the questions from a photo of a textbook page, a PDF or Word file, or one of the
+    teacher's uploaded files."""
+    language = normalize_language(language)
+    kinds = [kind for kind in types.split(",") if kind in quiz_agent.TYPES] or ["choice"]
+    text, pictures, name = "", [], ""
+    if file is not None and file.filename:
+        raw = await file.read(MATERIAL_MAX_MB * 1024 * 1024 + 1)
+        if len(raw) > MATERIAL_MAX_MB * 1024 * 1024:
+            raise HTTPException(status_code=413, detail=f"The file is larger than {MATERIAL_MAX_MB} MB.")
+        text, pictures = _material_from_upload(file.filename, raw)
+        name = Path(file.filename).stem
+    elif document_id:
+        document = db.get(SourceDocument, document_id)
+        if not document or document.tenant_id != user.tenant_id or document.collection not in collections_for(user):
+            raise HTTPException(status_code=404, detail="That file was not found.")
+        text, name = document.extracted_text or "", Path(document.filename).stem
+    else:
+        raise HTTPException(status_code=422, detail="Choose a photo or a file first.")
+    if len(text.strip()) < 40 and not pictures:
+        raise HTTPException(status_code=422, detail="There is not enough readable text in this file to write questions.")
+    try:
+        made_title, questions, model = quiz_agent.generate_questions(
+            topic="", count=min(count, settings.quiz_max_questions),
+            level=level if level in {"introductory", "intermediate", "advanced"} else "intermediate",
+            language=language, instructions=instructions, types=kinds, material_text=text, images=pictures,
+        )
+    except (quiz_agent.QuizError, StructuredCallError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if made_title.startswith("Quick quiz: the material") and name:
+        made_title = f"Quiz: {name}"
+    source = {"type": "material", "file": name[:120], "document_id": document_id or None, "model": model}
+    return _save_new_quiz(db, request, user, title=title.strip() or made_title, language=language,
+                          source=source, questions=questions, class_id=class_id or None)
 
 
 @router.get("/quizzes")
@@ -707,7 +821,10 @@ def quiz_action(
 ):
     quiz = _owned_quiz(db, quiz_id, user)
     if action == "open":
+        if (quiz.mode or "self") == "live" and _responses(db, quiz.id):
+            raise HTTPException(status_code=409, detail="This quiz was played as a game. Clear the answers first to reopen it.")
         quiz.status = "open"
+        quiz.mode, quiz.live = "self", None
         quiz.opened_at = quiz.opened_at or now()
         quiz.closed_at = None
     elif action == "close":
@@ -718,6 +835,7 @@ def quiz_action(
         for response in _responses(db, quiz.id):
             db.delete(response)
         quiz.status = "draft"
+        quiz.mode, quiz.live = "self", None
         quiz.opened_at = quiz.closed_at = None
     else:
         raise HTTPException(status_code=404, detail="Unknown action.")
@@ -749,9 +867,10 @@ def quiz_results_csv(quiz_id: str, user: CurrentUser = Depends(teacher_user), db
     questions = quiz.questions or []
     buffer = io.StringIO()
     writer = csv.writer(buffer)
+    game = (quiz.mode or "self") == "live"
     writer.writerow(
-        ["Name", "Roll number", "Email", "Score", "Out of", "Percent", "Seconds", "Submitted (UTC)",
-         *[f"Q{i + 1}" for i in range(len(questions))]]
+        ["Name", "Roll number", "Email", "Score", "Out of", "Percent", *(["Points"] if game else []),
+         "Seconds", "Submitted (UTC)", *[f"Q{i + 1}" for i in range(len(questions))]]
     )
     for response in _responses(db, quiz.id):
         by_id = {item["id"]: item for item in response.answers or []}
@@ -759,12 +878,17 @@ def quiz_results_csv(quiz_id: str, user: CurrentUser = Depends(teacher_user), db
         for question in questions:
             item = by_id.get(question["id"]) or {}
             chosen = item.get("chosen")
-            cells.append("" if chosen is None else f"{'ABCDEF'[chosen]} {'✓' if item.get('correct') else '✗'}")
+            if chosen is None:
+                cells.append("")
+                continue
+            shown = quiz_agent.answer_text(question, chosen) if quiz_agent.kind_of(question) == "number" \
+                else "ABCDEF"[chosen]
+            cells.append(f"{shown} {'✓' if item.get('correct') else '✗'}")
         total = response.total or len(questions)
         writer.writerow(
             [response.name, response.roll_number, response.email or "", response.score, total,
-             round(100 * response.score / total) if total else 0, response.seconds_taken or "",
-             response.submitted_at.strftime("%Y-%m-%d %H:%M"), *cells]
+             round(100 * response.score / total) if total else 0, *([response.points or 0] if game else []),
+             response.seconds_taken or "", response.submitted_at.strftime("%Y-%m-%d %H:%M"), *cells]
         )
     data = ("﻿" + buffer.getvalue()).encode("utf-8")
     name = "".join(ch if ch.isalnum() else "-" for ch in quiz.title.lower()).strip("-")[:50] or "quiz"
@@ -797,19 +921,25 @@ def play_info(code: str, db: Session = Depends(get_db), user: CurrentUser | None
         "status": quiz.status,
         "language": quiz.language,
         "question_count": len(quiz.questions or []),
+        "mode": quiz.mode or "self",
         "signed_in_as": user.email if user and is_student(user.role) else None,
     }
 
 
 @router.post("/play/{code}/join")
-def play_join(code: str, payload: QuizJoin, db: Session = Depends(get_db)):
-    """Give the phone a private participant token and the questions (without answers)."""
+def play_join(code: str, payload: QuizJoin, db: Session = Depends(get_db),
+              user: CurrentUser | None = Depends(optional_user)):
+    """Give the phone a private participant token and the questions (without answers).
+    In a game, the player is added to the room now and the questions come one at a time."""
     quiz = _play_quiz(db, code)
     if quiz.status != "open":
         raise HTTPException(status_code=409, detail="This quiz has closed.")
     token = secrets.token_urlsafe(24)
+    if (quiz.mode or "self") == "live":
+        return _join_game(db, quiz, token, payload, user)
     return {
         "participant": token,
+        "mode": "self",
         "title": quiz.title,
         "questions": quiz_agent.public_questions(quiz.questions or [], seed=token, shuffle=quiz.shuffle),
     }
@@ -826,6 +956,8 @@ def play_questions(code: str, participant: str, db: Session = Depends(get_db)):
             QuizResponse.quiz_id == quiz.id, QuizResponse.participant_hash == _participant_hash(participant)
         )
     )
+    if done and (quiz.mode or "self") == "live":
+        return {"submitted": False, "mode": "live", "title": quiz.title}
     if done:
         return {"submitted": True, **_result_view(quiz, done)}
     if quiz.status != "open":
@@ -897,18 +1029,266 @@ def _result_view(quiz: Quiz, response: QuizResponse) -> dict:
         "name": response.name,
         "score": response.score,
         "total": response.total or len(quiz.questions or []),
+        "points": response.points or 0,
         "review": [
             {
                 "id": question["id"],
+                "type": quiz_agent.kind_of(question),
                 "question": question["question"],
+                "question_html": quiz_agent.rich(question["question"]),
                 "options": question["options"],
                 "answer": question["answer"],
                 "chosen": (by_id.get(question["id"]) or {}).get("chosen"),
+                "correct": bool((by_id.get(question["id"]) or {}).get("correct")),
+                "your_answer": quiz_agent.answer_text(question, (by_id.get(question["id"]) or {}).get("chosen")),
+                "correct_text": quiz_agent.correct_text(question),
                 "explanation": question.get("explanation", ""),
+                "explanation_html": quiz_agent.rich(question.get("explanation", "")),
             }
             for question in quiz.questions or []
         ],
     }
+
+
+# ---------------------------------------------------------------------------
+# Game mode: the teacher runs the quiz on the projector, one question at a time
+# ---------------------------------------------------------------------------
+#
+# quiz.live = {"phase": "lobby" | "question" | "reveal" | "podium", "index": int,
+#              "started_at": ISO time the current question appeared, "seconds": int}
+# Phones and the projector poll; times are measured on the server, so a slow phone clock
+# cannot win extra points.
+
+LIVE_GRACE_SECONDS = 2  # answers sent just as the timer ends (network delay) still count
+
+
+def _game(quiz: Quiz) -> dict:
+    return dict(quiz.live or {"phase": "lobby", "index": -1, "seconds": quiz.seconds_per_question or 20})
+
+
+def _elapsed(state: dict) -> float:
+    started = state.get("started_at")
+    if not started:
+        return 0.0
+    return max(0.0, (now() - datetime.fromisoformat(started)).total_seconds())
+
+
+def _seconds_left(state: dict) -> int:
+    if state.get("phase") != "question":
+        return 0
+    return max(0, round(state.get("seconds", 20) - _elapsed(state)))
+
+
+def _current_question(quiz: Quiz, state: dict) -> dict | None:
+    index = state.get("index", -1)
+    questions = quiz.questions or []
+    return questions[index] if 0 <= index < len(questions) else None
+
+
+def _answer_for(response: QuizResponse, question_id: str) -> dict | None:
+    return next((item for item in response.answers or [] if item.get("id") == question_id), None)
+
+
+def _ranked(responses: list[QuizResponse]) -> list[QuizResponse]:
+    return sorted(responses, key=lambda r: (-(r.points or 0), -r.score, r.submitted_at))
+
+
+def _board(responses: list[QuizResponse], limit: int) -> list[dict]:
+    return [{"rank": rank, "name": item.name, "points": item.points or 0, "score": item.score}
+            for rank, item in enumerate(_ranked(responses)[:limit], start=1)]
+
+
+def _join_game(db: Session, quiz: Quiz, token: str, payload: QuizJoin, user: CurrentUser | None) -> dict:
+    state = _game(quiz)
+    if state.get("phase") == "podium":
+        raise HTTPException(status_code=409, detail="This game has finished.")
+    name = " ".join(payload.name.split())[:120]
+    if not name:
+        raise HTTPException(status_code=422, detail="Type your name first.")
+    email = user.email if user and is_student(user.role) else None
+    player = email and db.scalar(select(QuizResponse).where(QuizResponse.quiz_id == quiz.id, QuizResponse.email == email))
+    if player:  # the same signed-in student on another phone: carry on with their points
+        player.participant_hash = _participant_hash(token)
+    else:
+        count = db.scalar(select(func.count()).select_from(QuizResponse).where(QuizResponse.quiz_id == quiz.id))
+        if (count or 0) >= settings.quiz_max_responses:
+            raise HTTPException(status_code=409, detail="This game is full.")
+        db.add(QuizResponse(quiz_id=quiz.id, participant_hash=_participant_hash(token), name=name,
+                            roll_number=" ".join(payload.roll_number.split())[:60], email=email, answers=[],
+                            score=0, points=0, total=len(quiz.questions or []), seconds_taken=0))
+    db.commit()
+    return {"participant": token, "mode": "live", "title": quiz.title}
+
+
+def _host_view(db: Session, request: Request, quiz: Quiz) -> dict:
+    state = _game(quiz)
+    responses = list(_responses(db, quiz.id))
+    question = _current_question(quiz, state)
+    view: dict[str, Any] = {
+        "id": quiz.id, "title": quiz.title, "code": quiz.code, "status": quiz.status,
+        "play_url": public_url(request, f"q/{quiz.code}"),
+        "phase": state.get("phase"), "index": state.get("index", -1), "total": len(quiz.questions or []),
+        "seconds": state.get("seconds", 20), "seconds_left": _seconds_left(state),
+        "players": len(responses), "names": [item.name for item in responses[-60:]],
+        "leaderboard": _board(responses, 10),
+    }
+    if question:
+        answers = [a for a in (_answer_for(item, question["id"]) for item in responses) if a]
+        view["answered"] = len(answers)
+        public = quiz_agent.public_question(question)
+        view["question"] = public
+        if state.get("phase") in {"reveal", "podium"}:
+            counts = [0] * len(question["options"])
+            for item in answers:
+                chosen = item.get("chosen")
+                if isinstance(chosen, int) and 0 <= chosen < len(counts) and quiz_agent.kind_of(question) != "number":
+                    counts[chosen] += 1
+            view["reveal"] = {
+                "answer": question["answer"], "correct_text": quiz_agent.correct_text(question),
+                "correct_html": quiz_agent.rich(quiz_agent.correct_text(question)),
+                "explanation_html": quiz_agent.rich(question.get("explanation", "")),
+                "counts": counts, "right": sum(1 for item in answers if item.get("correct")),
+                "wrong": sum(1 for item in answers if not item.get("correct")),
+            }
+    return view
+
+
+def _set_game(quiz: Quiz, **changes) -> dict:
+    state = {**_game(quiz), **changes}
+    quiz.live = state  # a new dict, so the JSON column is saved
+    return state
+
+
+@router.post("/quizzes/{quiz_id}/live/start")
+def live_start(quiz_id: str, payload: LiveStart, request: Request,
+               user: CurrentUser = Depends(teacher_user), db: Session = Depends(get_db)):
+    """Open the game room: phones can join; the projector shows the code and who has joined."""
+    quiz = _owned_quiz(db, quiz_id, user)
+    if _responses(db, quiz.id) and (quiz.mode or "self") != "live":
+        raise HTTPException(status_code=409, detail="Students have already answered this quiz. Clear the answers first.")
+    if not quiz.questions:
+        raise HTTPException(status_code=422, detail="The quiz has no questions.")
+    quiz.mode, quiz.status = "live", "open"
+    quiz.seconds_per_question = payload.seconds
+    quiz.opened_at, quiz.closed_at = quiz.opened_at or now(), None
+    if not quiz.live or quiz.live.get("phase") == "podium":
+        quiz.live = {"phase": "lobby", "index": -1, "seconds": payload.seconds}
+    else:
+        _set_game(quiz, seconds=payload.seconds)
+    db.commit()
+    audit(db, tenant_id=user.tenant_id, actor_email=user.email, event_type="quiz.game_started", status="success",
+          request=request, entity_type="quiz", entity_id=quiz.id, details={"seconds": payload.seconds})
+    return _host_view(db, request, quiz)
+
+
+@router.get("/quizzes/{quiz_id}/live")
+def live_host(quiz_id: str, request: Request, user: CurrentUser = Depends(teacher_user),
+              db: Session = Depends(get_db)):
+    return _host_view(db, request, _owned_quiz(db, quiz_id, user))
+
+
+@router.post("/quizzes/{quiz_id}/live/{step}")
+def live_step(quiz_id: str, step: str, request: Request, user: CurrentUser = Depends(teacher_user),
+              db: Session = Depends(get_db)):
+    """next: the next question (or the podium after the last). reveal: stop answers, show the
+    right answer. end: straight to the podium."""
+    quiz = _owned_quiz(db, quiz_id, user)
+    if (quiz.mode or "self") != "live" or quiz.live is None:
+        raise HTTPException(status_code=409, detail="Start the game first.")
+    state = _game(quiz)
+    phase = state.get("phase")
+    if step == "next":
+        if phase == "question":
+            _set_game(quiz, phase="reveal")
+        else:
+            index = state.get("index", -1) + 1
+            if index < len(quiz.questions or []):
+                _set_game(quiz, phase="question", index=index, started_at=now().isoformat())
+            else:
+                _set_game(quiz, phase="podium")
+                quiz.status, quiz.closed_at = "closed", now()
+    elif step == "reveal":
+        if phase == "question":
+            _set_game(quiz, phase="reveal")
+    elif step == "end":
+        _set_game(quiz, phase="podium")
+        quiz.status, quiz.closed_at = "closed", now()
+    else:
+        raise HTTPException(status_code=404, detail="Unknown step.")
+    db.commit()
+    return _host_view(db, request, quiz)
+
+
+def _player(db: Session, quiz: Quiz, participant: str) -> QuizResponse:
+    player = db.scalar(select(QuizResponse).where(QuizResponse.quiz_id == quiz.id,
+                                                  QuizResponse.participant_hash == _participant_hash(participant)))
+    if not player:
+        raise HTTPException(status_code=404, detail="Join the game again.")
+    return player
+
+
+@router.get("/play/{code}/live")
+def play_live(code: str, participant: str, db: Session = Depends(get_db)):
+    """What a player's phone shows now. Polled every second or two."""
+    quiz = _play_quiz(db, code)
+    if len(participant) < 16:
+        raise HTTPException(status_code=422, detail="Join the game again.")
+    player = _player(db, quiz, participant)
+    state = _game(quiz)
+    phase = state.get("phase")
+    question = _current_question(quiz, state)
+    ranked = _ranked(list(_responses(db, quiz.id)))
+    rank = next((position for position, item in enumerate(ranked, start=1) if item.id == player.id), None)
+    view: dict[str, Any] = {
+        "title": quiz.title, "phase": phase, "index": state.get("index", -1), "total": len(quiz.questions or []),
+        "seconds": state.get("seconds", 20), "seconds_left": _seconds_left(state),
+        "me": {"name": player.name, "points": player.points or 0, "score": player.score, "rank": rank,
+               "players": len(ranked)},
+    }
+    if question and phase in {"question", "reveal"}:
+        mine = _answer_for(player, question["id"])
+        view["question"] = quiz_agent.public_question(question)
+        view["answered"] = bool(mine)
+        if phase == "reveal":
+            view["result"] = {
+                "correct": bool(mine and mine.get("correct")), "gained": (mine or {}).get("points", 0),
+                "answered": bool(mine), "your_answer": quiz_agent.answer_text(question, (mine or {}).get("chosen")),
+                "correct_text": quiz_agent.correct_text(question),
+                "correct_html": quiz_agent.rich(quiz_agent.correct_text(question)),
+                "explanation_html": quiz_agent.rich(question.get("explanation", "")),
+            }
+    if phase == "podium":
+        view["podium"] = _board(ranked, 3)
+    return view
+
+
+@router.post("/play/{code}/answer")
+def play_answer(code: str, payload: LiveAnswer, db: Session = Depends(get_db)):
+    """One answer in a game. Only the current question, once, before time runs out."""
+    quiz = _play_quiz(db, code)
+    state = _game(quiz)
+    question = _current_question(quiz, state)
+    if state.get("phase") != "question" or not question or question["id"] != payload.question_id:
+        raise HTTPException(status_code=409, detail="Too late - this question has finished.")
+    elapsed = _elapsed(state)
+    if elapsed > state.get("seconds", 20) + LIVE_GRACE_SECONDS:
+        raise HTTPException(status_code=409, detail="Time is up for this question.")
+    player = _player(db, quiz, payload.participant)
+    if _answer_for(player, question["id"]):
+        return {"accepted": True, "again": True}
+    chosen, correct = quiz_agent.check_answer(question, payload.answer)
+    if chosen is None:
+        raise HTTPException(status_code=422, detail="Choose an answer." if quiz_agent.kind_of(question) != "number"
+                            else "Type a number, e.g. 12.5")
+    gained = quiz_agent.live_points(correct, elapsed, state.get("seconds", 20))
+    player.answers = [*(player.answers or []), {"id": question["id"], "chosen": chosen, "correct": correct,
+                                                "points": gained, "seconds": round(elapsed, 1)}]
+    player.score = (player.score or 0) + int(correct)
+    player.points = (player.points or 0) + gained
+    player.seconds_taken = (player.seconds_taken or 0) + round(elapsed)
+    player.submitted_at = now()
+    db.commit()
+    return {"accepted": True}
 
 
 # ---------------------------------------------------------------------------
@@ -953,6 +1333,12 @@ def _student_grade(assignment: Assignment, submission: Submission | None) -> dic
         "strengths": grade.get("strengths", []),
         "improvements": grade.get("improvements", []),
         "criteria": grade.get("criteria", []),
+        # Per question: marks, comment and the pages it is on; page_sources maps each page the AI
+        # read back to (file index, page in that file), so the student sees their own pages.
+        "questions": [{key: q.get(key) for key in ("number", "question", "marks", "max_marks", "comment", "criteria",
+                                                   "pages", "attempted")} for q in grade.get("questions") or []],
+        "page_sources": grade.get("page_sources", []),
+        "teacher_edited": bool(grade.get("teacher_edited")),
     }
 
 
@@ -995,17 +1381,25 @@ def create_assignment(
     user: CurrentUser = Depends(teacher_user),
     db: Session = Depends(get_db),
 ):
+    from app.agents.grading import normalize_paper, paper_total
+
     classroom = _owned_class(db, class_id, user)
+    paper = normalize_paper([item.model_dump() for item in payload.questions])
+    if not paper and not payload.question.strip():
+        raise HTTPException(status_code=422, detail="Type the question, or add the questions of the paper.")
+    question = payload.question.strip() or "\n\n".join(
+        f"Q{item['number']}. {item['question']} ({item['marks']} marks)" for item in paper)
     assignment = Assignment(
         tenant_id=user.tenant_id,
         class_id=classroom.id,
         owner_email=user.email,
         title=payload.title.strip(),
-        question=payload.question.strip(),
+        question=question,
         model_answer=payload.model_answer.strip(),
         rubric=payload.rubric.strip(),
-        max_marks=payload.max_marks,
+        max_marks=paper_total(paper) if paper else payload.max_marks,
         language=normalize_language(payload.language),
+        paper=paper or None,
     )
     db.add(assignment)
     db.commit()
@@ -1021,6 +1415,7 @@ def get_assignment(assignment_id: str, user: CurrentUser = Depends(current_user)
         "class_name": classroom.name,
         "title": assignment.title,
         "question": assignment.question,
+        "paper": [{key: item[key] for key in ("number", "question", "marks")} for item in assignment.paper or []],
         "max_marks": assignment.max_marks,
         "language": assignment.language,
         "accepting": assignment.accepting,

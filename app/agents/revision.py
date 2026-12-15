@@ -37,8 +37,7 @@ from app.agents.plain_language import polish_academic
 from app.agents.prompts import LITERATURE_SYSTEM, REVISION_PLAN_SYSTEM, REVISION_SYSTEM
 from app.agents.sources import (
     Source,
-    format_apa,
-    format_ieee,
+    format_reference,
     in_text_author_year,
     verify_all,
 )
@@ -108,8 +107,32 @@ def _structured(client, *, instructions: str, payload: dict, name: str, schema: 
 
 
 def find_sources(client, manuscript: Manuscript, review: dict, request: dict) -> list[Source]:
+    """New references: first the database records that support uncited claims (from the
+    evidence check), then verified literature found by web search."""
+    references_section = next((s for s in manuscript.sections if s.kind == "references"), None)
+    existing_titles = references_section.paragraphs if references_section else []
+    from_evidence = _evidence_sources(review, existing_titles)
     if _mock_mode() or not request.get("use_web_search"):
-        return []
+        return from_evidence
+    found = _searched_sources(client, manuscript, review, request)
+    titles = {source.title.lower() for source in from_evidence}
+    merged = from_evidence + [source for source in found if source.title.lower() not in titles]
+    for index, source in enumerate(merged, start=1):
+        source.key = f"N{index}"
+    return merged[: settings.research_max_new_sources]
+
+
+def _evidence_sources(review: dict, existing_titles: list[str]) -> list[Source]:
+    from app.agents.claims import evidence_sources
+    from app.agents.sources import source_from_record, titles_match
+
+    records = evidence_sources(review.get("evidence") or {}, limit=settings.research_max_new_sources)
+    kept = [record for record in records
+            if not any(titles_match(str(record.get("title") or ""), title) for title in existing_titles)]
+    return [source_from_record(f"N{index}", record) for index, record in enumerate(kept, start=1)]
+
+
+def _searched_sources(client, manuscript: Manuscript, review: dict, request: dict) -> list[Source]:
     references = next((s for s in manuscript.sections if s.kind == "references"), None)
     payload = {
         "manuscript_title": manuscript.title,
@@ -535,7 +558,20 @@ def _reference_format(manuscript: Manuscript) -> str:
     return "ieee" if _citation_style(manuscript) == "numeric" else "apa"
 
 
-def finalize_citations(sections: list[dict], sources: list[Source], manuscript: Manuscript) -> list[dict]:
+def chosen_reference_format(manuscript: Manuscript, requested: str | None) -> str:
+    """The author's chosen style for new references, if it fits the paper's in-text citations.
+
+    A numbered paper can take IEEE or Vancouver; an author-year paper APA, Harvard or Chicago.
+    Anything else would mix two citation systems in one paper, so the paper's own style wins."""
+    from app.agents.sources import AUTHOR_YEAR_FORMATS, NUMERIC_FORMATS
+
+    requested = (requested or "auto").lower()
+    family = NUMERIC_FORMATS if _citation_style(manuscript) == "numeric" else AUTHOR_YEAR_FORMATS
+    return requested if requested in family else _reference_format(manuscript)
+
+
+def finalize_citations(sections: list[dict], sources: list[Source], manuscript: Manuscript,
+                       requested_style: str | None = None) -> list[dict]:
     """Replace [[Nk]] markers with the paper's citation style; return the cited new references."""
     by_key = {source.key: source for source in sources}
     style = _citation_style(manuscript)
@@ -574,11 +610,11 @@ def finalize_citations(sections: list[dict], sources: list[Source], manuscript: 
             table["rows"] = [[convert(cell) for cell in row] for row in table["rows"]]
 
     prefix = _reference_prefix(manuscript)
-    reference_format = _reference_format(manuscript)
+    reference_format = chosen_reference_format(manuscript, requested_style)
     cited = []
     for key in order:
         source = by_key[key]
-        text = format_ieee(source) if reference_format == "ieee" else format_apa(source)
+        text = format_reference(source, reference_format)
         if style == "numeric":
             label = {"brackets": f"[{numbers[key]}] ", "dot": f"{numbers[key]}. "}.get(prefix, "")
             text = label + text
@@ -729,7 +765,8 @@ def build_revision(manuscript: Manuscript, review: dict, request: dict) -> dict:
 
     abstract_out = _revise_abstract(client, abstract, extras, body_out, context, allowed) if abstract else None
     _number_tables(body_out)
-    cited = finalize_citations(body_out + ([abstract_out] if abstract_out else []), sources, manuscript)
+    cited = finalize_citations(body_out + ([abstract_out] if abstract_out else []), sources, manuscript,
+                               request.get("citation_style"))
 
     sections_out: list[dict] = []
     body_inserted = False

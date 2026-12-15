@@ -285,6 +285,8 @@ def review_blocks(result: dict, manuscript: Manuscript) -> list[Block]:
                                         _text(c.get("comment"))) for c in claims),
                             fills=tuple({2: STATUS_FILLS.get(c.get("support"), "")} for c in claims)))
 
+    blocks.extend(_evidence_blocks(result.get("evidence"), headed=not claims))
+
     # 7. Methods
     methods = _dicts(result.get("methodology_review"))
     stats = _dicts(result.get("statistics_and_reproducibility"))
@@ -352,6 +354,7 @@ def review_blocks(result: dict, manuscript: Manuscript) -> list[Block]:
         blocks.append(Block("h2", "References"))
         blocks.append(Block("bullets", items=tuple(
             f"{_text(r.get('issue'))}: {_text(r.get('detail'))}".strip(": ") for r in references)))
+    blocks.extend(_reference_check_blocks((result.get("evidence") or {}).get("references")))
 
     # 11. Venue
     venue = result.get("venue_fit") or {}
@@ -393,7 +396,7 @@ def review_blocks(result: dict, manuscript: Manuscript) -> list[Block]:
 
     revision = result.get("revision") if isinstance(result.get("revision"), dict) else None
     if revision and revision.get("sections"):
-        blocks.extend(_revision_summary_blocks(revision))
+        blocks.extend(_revision_summary_blocks(revision, disclosure=request.get("ai_disclosure", True)))
 
     apa = [_text(a) for a in _items(result.get("apa_references")) if _text(a)]
     if apa:
@@ -428,14 +431,107 @@ DISCLOSURE = (
 )
 
 
-def _revision_summary_blocks(revision: dict) -> list[Block]:
+EVIDENCE_LABELS = {
+    "supported": "Supported",
+    "partly_supported": "Partly supported",
+    "contradicted": "Contradicted",
+    "no_evidence_found": "No evidence found",
+}
+EVIDENCE_FILLS = {"supported": "DDEFD9", "partly_supported": "FFF1C2", "contradicted": "F6D5D1",
+                  "no_evidence_found": "ECEFF3"}
+
+
+def _short_authors(authors: list) -> str:
+    names = [str(a).split()[-1] for a in authors or [] if str(a).strip()]
+    if not names:
+        return ""
+    return names[0] + (" et al." if len(names) > 2 else f" and {names[1]}" if len(names) == 2 else "")
+
+
+def _evidence_citation(item: dict) -> str:
+    """Author, year, title, venue and link, all from the database record."""
+    who = _short_authors(item.get("authors") or [])
+    head = ", ".join(part for part in (who, _text(item.get("year"))) if part)
+    link = f"https://doi.org/{item['doi']}" if item.get("doi") else _text(item.get("url"))
+    venue = _text(item.get("venue"))
+    flag = " [RETRACTED]" if item.get("retracted") else ""
+    return (f"{head}. " if head else "") + _text(item.get("title")) + (f". {venue}" if venue else "") \
+        + flag + (f". {link}" if link else "")
+
+
+def _evidence_blocks(evidence: Any, *, headed: bool) -> list[Block]:
+    """Section 6 continued: each important claim checked against open scholarly databases."""
+    if not isinstance(evidence, dict):
+        return []
+    blocks: list[Block] = [Block("h1", "6. Claims and supporting evidence")] if headed else []
+    if evidence.get("error") and not evidence.get("claims"):
+        blocks.append(Block("h2", "Checked against published literature"))
+        blocks.append(Block("p", _text(evidence.get("error"))))
+        return blocks
+    claims = _dicts(evidence.get("claims"))
+    if not claims:
+        return []
+    databases = ", ".join(_text(d) for d in _items(evidence.get("databases")) if _text(d))
+    judge = "Claude" if evidence.get("judge") == "Claude" else "an AI model"
+    blocks.append(Block("h2", "Checked against published literature"))
+    counts = evidence.get("summary") or {}
+    tally = ", ".join(f"{counts.get(key, 0)} {label.lower()}" for key, label in EVIDENCE_LABELS.items()
+                      if counts.get(key))
+    blocks.append(Block("p", (
+        f"{len(claims)} important claims were searched for in {databases or 'open scholarly databases'} "
+        f"on {_text(evidence.get('checked_at'))}" + (f": {tally}." if tally else ".")
+        + f" The abstracts found were compared with each claim by {judge}; every quotation below was "
+        "checked word for word against the source's abstract. 'No evidence found' means the open "
+        "databases did not return an abstract that addresses the claim, not that the claim is wrong. "
+        "Full texts were not read, so please confirm each source before citing it."
+    )))
+    rows, fills = [], []
+    for claim in claims:
+        sources = _dicts(claim.get("evidence"))
+        evidence_text = "\n".join(
+            f"“{_text(item.get('quote'))}” ({_evidence_citation(item)})" for item in sources[:2]
+        ) or "-"
+        comment = " ".join(part for part in (_text(claim.get("explanation")),
+                                              _text(claim.get("suggested_action"))) if part)
+        cited = "" if claim.get("cited_in_paper") else " (no citation in the paper)"
+        rows.append((_text(claim.get("claim")) + cited, _text(claim.get("location_label")) or "-",
+                     EVIDENCE_LABELS.get(claim.get("verdict"), "-"), comment or "-", evidence_text))
+        fills.append({2: EVIDENCE_FILLS.get(claim.get("verdict"), "")})
+    blocks.append(Block("table", headers=("Claim", "Where", "Result", "Comment", "Evidence"),
+                        widths=(1.65, 0.85, 0.8, 1.45, 1.75), rows=tuple(rows), fills=tuple(fills)))
+    return blocks
+
+
+def _reference_check_blocks(check: Any) -> list[Block]:
+    if not isinstance(check, dict) or not check.get("checked"):
+        return []
+    blocks = [Block("h2", "Reference list check")]
+    retracted = _dicts(check.get("retracted"))
+    missing = [_text(entry) for entry in _items(check.get("not_found")) if _text(entry)]
+    blocks.append(Block("p", (
+        f"{check.get('found', 0)} of {check.get('checked', 0)} listed references were found in OpenAlex or "
+        f"Crossref. " + (f"{len(retracted)} have been retracted and should be removed or discussed as "
+                         "retracted. " if retracted else "No retracted references were found. ")
+        + ("The references below could not be found; check them for typing errors, or confirm they "
+           "exist (books, reports and very new papers are often missing from these databases)."
+           if missing else "")
+    )))
+    if retracted:
+        blocks.append(Block("bullets", items=tuple(f"Retracted: {_text(item.get('entry'))}" for item in retracted)))
+    if missing:
+        blocks.append(Block("bullets", items=tuple(missing[:25]), label="plain"))
+    return blocks
+
+
+def _revision_summary_blocks(revision: dict, *, disclosure: bool = True) -> list[Block]:
     sections = [s for s in _dicts(revision.get("sections")) if s.get("kind") in {"abstract", "body", "references"}]
     blocks = [
         Block("h1", "15. The revised manuscript"),
         Block("p", "The revised manuscript accompanies this report as a clean copy (Word and PDF) and as a Word "
                    "copy with tracked changes. The study's data, results and existing citations are unchanged. "
                    "The revision strengthens the argument, structure and presentation, adds material the review "
-                   "found missing, and cites only references confirmed in Crossref or arXiv."),
+                   "found missing, and cites only references confirmed in a scholarly database (Crossref, OpenAlex, "
+                   "Semantic Scholar, Europe PMC or arXiv)."),
     ]
     rows = []
     for section in sections:
@@ -458,8 +554,8 @@ def _revision_summary_blocks(revision: dict) -> list[Block]:
     references = _dicts(revision.get("new_references"))
     if references:
         blocks.append(Block("h2", "References added"))
-        blocks.append(Block("p", "Each reference below was confirmed in Crossref or arXiv, and its details come "
-                                 "from that registry. Please read each one and check that the statements "
+        blocks.append(Block("p", "Each reference below was confirmed in a scholarly database, and its details "
+                                 "come from that database. Please read each one and check that the statements "
                                  "attributed to it match the source."))
         blocks.append(Block("table", headers=("Reference", "Used to support"), widths=(4.2, 2.3), rows=tuple(
             (_text(r.get("text")), "; ".join(_text(k) for k in _items(r.get("key_points"))[:2]) or _text(r.get("relevance")))
@@ -481,9 +577,10 @@ def _revision_summary_blocks(revision: dict) -> list[Block]:
         ("Restore figures, equations and special formatting from your original file, and apply "
          "the journal's template."),
         ("Check the journal's policy on AI-assisted writing. Most publishers ask authors to "
-         "declare it in the manuscript; a statement you can adapt is given below."),
+         "declare it in the manuscript" + ("; a statement you can adapt is given below." if disclosure else ".")),
     )))
-    blocks.append(Block("label", label="Suggested declaration", text=DISCLOSURE))
+    if disclosure:
+        blocks.append(Block("label", label="Suggested declaration", text=DISCLOSURE))
     return blocks
 
 

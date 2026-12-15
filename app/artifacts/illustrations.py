@@ -55,14 +55,14 @@ def build_prompt(description: str, topic: str) -> str:
     )
 
 
-def generate_image(prompt: str, path: Path, *, attempts: int = 2) -> Path:
+def generate_image(prompt: str, path: Path, *, attempts: int = 2, aspect_ratio: str = "4:3") -> Path:
     """Call the Gemini image model and save the first returned image to `path`."""
     body = json.dumps(
         {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
                 "responseModalities": ["IMAGE"],
-                "imageConfig": {"aspectRatio": "4:3"},
+                "imageConfig": {"aspectRatio": aspect_ratio},
             },
         }
     ).encode("utf-8")

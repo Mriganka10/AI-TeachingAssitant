@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Professor AI · Teaching and Research Workspace</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261210-plain-ui">
+  <link rel="stylesheet" href="/static/styles.css?v=20261215-classroom">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
@@ -127,6 +127,9 @@
         <button class="nav-item no-research" data-go="classes"><span class="nav-icon">◉</span><span class="classes-label">My classes</span></button>
         <button class="nav-item teacher-only" data-go="quizzes"><span class="nav-icon">▦</span><span>Live quizzes</span></button>
         <button class="nav-item teacher-only" data-go="grade"><span class="nav-icon">✓</span><span>Grade answers</span></button>
+        <button class="nav-item" data-go="models"><span class="nav-icon">◆</span><span>3D models</span></button>
+        <button class="nav-item" data-go="account"><span class="nav-icon">☰</span><span>Account and privacy</span></button>
+        <button class="nav-item admin-only hidden" data-go="admin"><span class="nav-icon">⚙</span><span>Admin</span></button>
       </nav>
 
       <div class="sidebar-spacer"></div>
@@ -398,13 +401,33 @@
                   <span class="switch" aria-hidden="true"></span>
                   <span><strong>Add recent literature</strong><small>Finds recent published work the paper is missing. Only references that can be verified are cited.</small></span>
                 </label>
+                <label class="toggle">
+                  <input id="review-claims" type="checkbox" checked>
+                  <span class="switch" aria-hidden="true"></span>
+                  <span><strong>Check claims against published research</strong><small>Each important claim is searched for in OpenAlex, Crossref, Semantic Scholar, PubMed and arXiv, with exact quotes from the papers found. Your reference list is checked for retracted papers.</small></span>
+                </label>
+                <label class="toggle">
+                  <input id="review-disclosure" type="checkbox" checked>
+                  <span class="switch" aria-hidden="true"></span>
+                  <span><strong>Include an AI-use declaration</strong><small>A short statement you can adapt, as most journals now ask authors to declare AI-assisted writing.</small></span>
+                </label>
+                <label class="field">Style for added references
+                  <select id="review-citation-style">
+                    <option value="auto">Same as the paper</option>
+                    <option value="apa">APA</option>
+                    <option value="harvard">Harvard</option>
+                    <option value="chicago">Chicago (author-date)</option>
+                    <option value="ieee">IEEE</option>
+                    <option value="vancouver">Vancouver (medicine)</option>
+                  </select>
+                </label>
               </fieldset>
             </form>
 
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon guide">▤</span><div><strong>Review report</strong><small>Word and PDF. Recommendation, scores, strengths, major and minor issues, gaps and a revision plan.</small></div></li>
+                <li><span class="out-icon guide">▤</span><div><strong>Review report</strong><small>Word and PDF. Recommendation, scores, strengths, major and minor issues, gaps, a claim-by-claim evidence table and a revision plan.</small></div></li>
                 <li id="revision-output"><span class="out-icon slides">✎</span><div><strong>Revised paper</strong><small>Journal-style Word and PDF with numbered sections, tables and verified references, plus a tracked-changes copy.</small></div></li>
               </ul>
               <div class="materials-note" id="review-note"></div>
@@ -646,15 +669,24 @@
               <summary class="secondary-button">+ New assignment</summary>
               <form id="assignment-form" class="lesson-form">
                 <label class="field">Title <input id="as-title" required maxlength="300" placeholder="e.g. Unit 2 written answer"></label>
-                <label class="field">Question <textarea id="as-question" required maxlength="8000" placeholder="The question exactly as students should see it"></textarea></label>
-                <div class="field-row">
-                  <label class="field"><span class="label-line">Model answer <span class="optional">optional, improves marking</span></span><textarea id="as-model" maxlength="8000"></textarea></label>
-                  <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="as-rubric" maxlength="8000" placeholder="e.g. Definition 2 marks; example 3 marks; diagram 2 marks; conclusion 3 marks"></textarea></label>
+                <div class="segmented two" role="radiogroup" aria-label="One question or a question paper">
+                  <label><input type="radio" name="as-kind" value="one" checked><span>One question</span></label>
+                  <label><input type="radio" name="as-kind" value="paper"><span>Question paper</span></label>
                 </div>
-                <div class="field-row">
-                  <label class="field">Total marks <input id="as-marks" type="number" min="1" max="1000" value="10" required></label>
-                  <label class="field">Feedback language <input id="as-language" list="language-options" maxlength="40" value="English"></label>
+                <div data-as-kind="one">
+                  <label class="field">Question <textarea id="as-question" maxlength="8000" placeholder="The question exactly as students should see it"></textarea></label>
+                  <div class="field-row">
+                    <label class="field"><span class="label-line">Model answer <span class="optional">optional, improves marking</span></span><textarea id="as-model" maxlength="8000"></textarea></label>
+                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="as-rubric" maxlength="8000" placeholder="e.g. Definition 2 marks; example 3 marks; diagram 2 marks; conclusion 3 marks"></textarea></label>
+                  </div>
+                  <label class="field">Total marks <input id="as-marks" type="number" min="1" max="1000" value="10"></label>
                 </div>
+                <div data-as-kind="paper" class="hidden">
+                  <ol class="paper-rows" id="as-paper"></ol>
+                  <div class="paper-foot"><button class="text-button" type="button" data-paper-add="as-paper">+ Add a question</button>
+                    <span class="paper-total" id="as-paper-total"></span></div>
+                </div>
+                <label class="field">Feedback language <input id="as-language" list="language-options" maxlength="40" value="English"></label>
                 <button class="primary-button" type="submit"><span>Create assignment</span><span aria-hidden="true">→</span></button>
               </form>
             </details>
@@ -692,12 +724,23 @@
                 <legend><b>1</b> Where do the questions come from?</legend>
                 <div class="segmented" role="radiogroup" aria-label="Question source">
                   <label><input type="radio" name="quiz-source" value="topic" checked><span>AI writes them</span></label>
+                  <label><input type="radio" name="quiz-source" value="material"><span>From a photo or file</span></label>
                   <label><input type="radio" name="quiz-source" value="lesson"><span>From a lesson</span></label>
                   <label><input type="radio" name="quiz-source" value="manual"><span>I'll type them</span></label>
                 </div>
+                <div class="quiz-source hidden" data-source="material">
+                  <label class="drop-zone compact" id="quiz-material-zone">
+                    <input id="quiz-material" type="file" accept="image/*,.pdf,.docx,.txt,.md">
+                    <span class="drop-icon" aria-hidden="true">⇪</span>
+                    <strong id="quiz-material-label">Photograph a textbook page, or choose a PDF or Word file</strong>
+                    <small>AI asks only about what is in it · up to 20 MB</small>
+                  </label>
+                  <label class="field"><span class="label-line">Or one of your uploaded files <span class="optional">optional</span></span>
+                    <select id="quiz-document"><option value="">None</option></select></label>
+                </div>
                 <div class="quiz-source" data-source="topic">
                   <label class="field">Topic <input id="quiz-topic" maxlength="500" placeholder="e.g. Photosynthesis, Newton's laws, Fundamental Rights"></label>
-                  <div class="field-row">
+                  <div class="field-row" id="quiz-level-row">
                     <label class="field">Level
                       <select id="quiz-level"><option value="introductory">Introductory</option><option value="intermediate" selected>Intermediate</option><option value="advanced">Advanced</option></select>
                     </label>
@@ -706,6 +749,14 @@
                   <label class="field"><span class="label-line">Anything to focus on? <span class="optional">optional</span></span>
                     <input id="quiz-instructions" maxlength="2000" placeholder="e.g. Only chapters 3 and 4; include two numerical questions">
                   </label>
+                </div>
+                <div class="quiz-types" id="quiz-types">
+                  <span class="label-line">Question types</span>
+                  <div class="type-picks">
+                    <label class="type-pick"><input type="checkbox" value="choice" checked><span><strong>Multiple choice</strong><small>Four options</small></span></label>
+                    <label class="type-pick"><input type="checkbox" value="true_false"><span><strong>True or false</strong><small>Quick checks</small></span></label>
+                    <label class="type-pick"><input type="checkbox" value="number"><span><strong>Number answer</strong><small>Students type the result</small></span></label>
+                  </div>
                 </div>
                 <div class="quiz-source hidden" data-source="lesson">
                   <label class="field">Lesson <select id="quiz-lesson"></select></label>
@@ -729,10 +780,10 @@
               <ul class="outputs">
                 <li><span class="out-icon slides">1</span><div><strong>Check the questions</strong><small>Edit or remove any question before you start.</small></div></li>
                 <li><span class="out-icon guide">2</span><div><strong>Open the quiz</strong><small>Show the QR code. Students scan it and type their name.</small></div></li>
-                <li><span class="out-icon video">3</span><div><strong>See the results live</strong><small>Which questions the class found hard, and a results file to download.</small></div></li>
+                <li><span class="out-icon video">3</span><div><strong>Self-paced or a class game</strong><small>Let students answer at their own pace, or play it on the projector: one question at a time, points for fast right answers, and a podium at the end.</small></div></li>
               </ul>
               <button class="primary-button" type="submit" form="quiz-form" id="submit-quiz"><span>Make the quiz</span><span aria-hidden="true">→</span></button>
-              <p class="fine-print">AI questions take about 20 seconds.</p>
+              <p class="fine-print">AI questions take about 20 seconds. Maths shows properly on phones.</p>
             </aside>
           </div>
           <div class="panel list-panel"><div class="panel-head"><h3>Your quizzes</h3></div><div id="quiz-list" class="lesson-rows"></div></div>
@@ -755,6 +806,7 @@
             <div class="panel">
               <div class="panel-head"><h3>Questions</h3><button class="text-button" type="button" id="quiz-add-question">+ Add a question</button></div>
               <label class="field quiz-title-field">Title <input id="quiz-edit-title" maxlength="300"></label>
+              <p class="math-tip">Tip: write maths between dollar signs, e.g. <code>$x^2 + 3x = 10$</code> or <code>$\frac{1}{2}mv^2$</code>. Phones and the projector show it as a proper formula.</p>
               <ol id="quiz-questions" class="question-editor"></ol>
               <label class="toggle compact"><input id="quiz-shuffle" type="checkbox" checked><span class="switch" aria-hidden="true"></span><span><strong>Shuffle the options on each phone</strong><small>Makes copying from a neighbour harder.</small></span></label>
               <div class="button-row end"><button class="secondary-button" type="button" id="quiz-save">Save changes</button></div>
@@ -794,45 +846,64 @@
             <div>
               <span class="overline">AI GRADING</span>
               <h2>Grade answers</h2>
-              <p>Upload students' answers: photos of handwritten sheets, scanned PDFs, Word or text files. AI suggests marks and feedback against one marking scheme; you check and decide.</p>
+              <p>Mark one question or a whole exam paper. Upload photos of handwritten scripts, scanned PDFs, Word or text files, or one scanned PDF of the whole class. AI suggests marks and feedback against a fixed marking scheme; you check and decide.</p>
             </div>
           </div>
           <div class="create-grid">
             <form id="grade-form" class="lesson-form">
               <fieldset class="form-card">
-                <legend><b>1</b> The question</legend>
-                <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="grade-title" maxlength="300" placeholder="e.g. Class test 2, question 4"></label>
-                <label class="field">Question <textarea id="grade-question" required maxlength="8000" placeholder="The question as students saw it"></textarea></label>
-                <div class="field-row">
-                  <label class="field"><span class="label-line">Model answer <span class="optional">optional</span></span><textarea id="grade-model" maxlength="8000"></textarea></label>
-                  <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="grade-rubric" maxlength="8000" placeholder="e.g. Formula 2 marks; substitution 2 marks; answer with units 1 mark"></textarea></label>
+                <legend><b>1</b> What did students answer?</legend>
+                <div class="segmented two" role="radiogroup" aria-label="One question or a question paper">
+                  <label><input type="radio" name="grade-kind" value="one" checked><span>One question</span></label>
+                  <label><input type="radio" name="grade-kind" value="paper"><span>Whole question paper</span></label>
                 </div>
-                <div class="field-row">
-                  <label class="field">Total marks <input id="grade-marks" type="number" min="1" max="1000" value="10" required></label>
-                  <label class="field">Feedback language <input id="grade-language" list="language-options" maxlength="40" value="English"></label>
+                <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="grade-title" maxlength="300" placeholder="e.g. Class test 2, Physics mid-term"></label>
+                <div data-grade-kind="one">
+                  <label class="field">Question <textarea id="grade-question" maxlength="8000" placeholder="The question as students saw it"></textarea></label>
+                  <div class="field-row">
+                    <label class="field"><span class="label-line">Model answer <span class="optional">optional</span></span><textarea id="grade-model" maxlength="8000"></textarea></label>
+                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="grade-rubric" maxlength="8000" placeholder="e.g. Formula 2 marks; substitution 2 marks; answer with units 1 mark"></textarea></label>
+                  </div>
+                  <label class="field">Total marks <input id="grade-marks" type="number" min="1" max="1000" value="10"></label>
                 </div>
+                <div data-grade-kind="paper" class="hidden">
+                  <ol class="paper-rows" id="grade-paper"></ol>
+                  <div class="paper-foot"><button class="text-button" type="button" data-paper-add="grade-paper">+ Add a question</button>
+                    <span class="paper-total" id="grade-paper-total"></span></div>
+                  <small class="field-hint">Each student's script is read as a whole: answers can be in any order and run over several pages. Add a model answer or marking scheme to a question for more consistent marks.</small>
+                </div>
+                <label class="field">Feedback language <input id="grade-language" list="language-options" maxlength="40" value="English"></label>
               </fieldset>
               <fieldset class="form-card">
                 <legend><b>2</b> Students' answers</legend>
+                <div class="segmented two" role="radiogroup" aria-label="How the answers are uploaded">
+                  <label><input type="radio" name="grade-upload" value="files" checked><span>A file per student</span></label>
+                  <label><input type="radio" name="grade-upload" value="scan"><span>One scanned PDF of the class</span></label>
+                </div>
                 <label class="drop-zone" id="grade-drop">
                   <input id="grade-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md">
                   <span class="drop-icon">⇪</span>
                   <strong id="grade-label">Choose answer files or drag them here</strong>
-                  <small>Name each file after the student, e.g. "Asha Roy.jpg". Several pages: "Asha Roy page 1.jpg", "Asha Roy page 2.jpg".</small>
+                  <small id="grade-drop-hint">Name each file after the student, e.g. "Asha Roy.jpg". Several pages: "Asha Roy page 1.jpg", "Asha Roy page 2.jpg".</small>
                 </label>
+                <div id="grade-scan-options" class="hidden">
+                  <label class="field"><span class="label-line">Pages per student <span class="optional">leave at 0 to find each script by the name on its first page</span></span>
+                    <input id="grade-pages-per" type="number" min="0" max="60" value="0"></label>
+                </div>
                 <ul id="grade-file-list" class="file-chips"></ul>
               </fieldset>
             </form>
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon slides">✓</span><div><strong>Marks for every student</strong><small>Split by criterion. Answers it was unsure about are flagged for you.</small></div></li>
+                <li><span class="out-icon slides">✓</span><div><strong>Marks for every student</strong><small>By question and by criterion. Answers it was unsure about are flagged for you.</small></div></li>
+                <li><span class="out-icon review">◎</span><div><strong>Class report</strong><small>Common mistakes, the weakest questions, and what to re-teach next lesson.</small></div></li>
                 <li><span class="out-icon guide">▤</span><div><strong>Feedback sheets</strong><small>Word file with a page of feedback per student, to check and print.</small></div></li>
                 <li><span class="out-icon video">▦</span><div><strong>Marks sheet</strong><small>CSV that opens in Excel or Google Sheets.</small></div></li>
               </ul>
               <p class="materials-note">For answers students submit through a class, open the assignment in the class instead.</p>
               <button class="primary-button" type="submit" form="grade-form" id="submit-grade"><span>Mark the answers</span><span aria-hidden="true">→</span></button>
-              <p class="fine-print">About 10 to 30 seconds per student, four at a time.</p>
+              <p class="fine-print">About 10 to 30 seconds per student (longer for a whole paper), four at a time.</p>
             </aside>
           </div>
           <div class="panel list-panel"><div class="panel-head"><h3>Earlier marking</h3></div><div id="grade-list" class="lesson-rows"></div></div>
@@ -883,6 +954,23 @@
           <img id="qr-overlay-image" alt="">
           <strong id="qr-overlay-code"></strong>
           <span id="qr-overlay-url"></span>
+        </div>
+
+        <!-- Game mode on the projector -->
+        <div id="game-host" class="game-host hidden" role="dialog" aria-label="Quiz game">
+          <div class="game-top">
+            <span id="game-title" class="game-title"></span>
+            <span id="game-progress" class="game-progress"></span>
+            <button class="game-exit" type="button" id="game-exit" aria-label="Leave the game screen">×</button>
+          </div>
+          <div id="game-body" class="game-body"></div>
+          <div class="game-bar">
+            <span id="game-status" class="game-status"></span>
+            <div class="game-buttons">
+              <button class="game-button ghost" type="button" id="game-end">End game</button>
+              <button class="game-button" type="button" id="game-next">Start</button>
+            </div>
+          </div>
         </div>
 
         <!-- One lesson or review: progress, downloads, preview -->
@@ -996,9 +1084,128 @@
             <div id="documents" class="doc-rows"></div>
           </div>
         </section>
+
+        <!-- 3D models -->
+        <section class="page hidden" data-page="models">
+          <div class="page-head">
+            <div>
+              <span class="overline">3D MODELS</span>
+              <h2>Explore a 3D model</h2>
+              <p>Turn it, zoom in, open it up, and point at any part to have it named and explained.</p>
+            </div>
+          </div>
+          <div class="models-grid">
+            <div class="panel">
+              <h3>Add a model</h3>
+              <form id="model-upload-form" class="stack-form">
+                <label class="drop-zone compact">
+                  <input id="model-file" type="file" accept=".glb,.stl,.obj">
+                  <span class="drop-icon">⇪</span>
+                  <strong id="model-file-label">Choose a 3D file</strong>
+                  <small>GLB, STL or OBJ · up to <span id="model-max-mb">100</span> MB</small>
+                </label>
+                <button class="primary-button" type="submit" id="model-upload-button">Upload model</button>
+              </form>
+              <form id="model-photo-form" class="stack-form hidden">
+                <h4>Make a 3D model from a photo</h4>
+                <p class="fine-print">Best with one object on a plain background. The result is a rough model for exploring, not an exact scan.</p>
+                <input id="model-photo" type="file" accept="image/jpeg,image/png">
+                <input id="model-photo-title" maxlength="120" placeholder="Name, e.g. Human skull">
+                <button class="secondary-button" type="submit" id="model-photo-button">Make 3D model</button>
+              </form>
+              <h3 class="spaced">Your models</h3>
+              <div id="model-list" class="doc-rows"></div>
+            </div>
+            <div class="panel viewer-panel hidden" id="model-viewer-panel">
+              <div class="panel-head"><h3 id="model-title">Model</h3><span id="model-parts" class="score"></span></div>
+              <div class="viewer-toolbar" role="toolbar" aria-label="Model controls">
+                <button type="button" data-model="left" aria-label="Turn left">⟲</button>
+                <button type="button" data-model="right" aria-label="Turn right">⟳</button>
+                <button type="button" data-model="in" aria-label="Zoom in">＋</button>
+                <button type="button" data-model="out" aria-label="Zoom out">－</button>
+                <button type="button" data-model="reset">Reset view</button>
+                <button type="button" data-model="isolate">Show only this part</button>
+                <button type="button" data-model="all">Show all</button>
+                <label class="inline-check"><input type="checkbox" id="model-wire"> Wireframe</label>
+                <label class="explode">Open up <input type="range" id="model-explode" min="0" max="1" step="0.02" value="0"></label>
+                <button type="button" id="model-ask-toggle" class="ask-toggle" aria-pressed="false">Point and ask</button>
+              </div>
+              <div class="viewer-stage">
+                <div id="model-canvas" class="model-canvas"></div>
+                <div id="model-hover" class="model-hover hidden" aria-live="polite"></div>
+              </div>
+              <p class="fine-print" id="model-hint">Drag to turn · scroll or pinch to zoom · right-drag to move. Click a part to select it.</p>
+              <div class="model-answer hidden" id="model-answer" aria-live="polite">
+                <div class="panel-head"><h3 id="answer-part">Part</h3><span id="answer-confidence" class="score"></span></div>
+                <p id="answer-text"></p>
+                <ul id="answer-facts"></ul>
+                <form id="model-question-form" class="inline-form">
+                  <input id="model-question" maxlength="400" placeholder="Ask about this part, e.g. What happens if it is damaged?">
+                  <input id="model-language" list="language-options" value="English" aria-label="Answer language">
+                  <button class="secondary-button" type="submit">Ask</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Account and privacy -->
+        <section class="page hidden" data-page="account">
+          <div class="page-head">
+            <div>
+              <span class="overline">ACCOUNT</span>
+              <h2>Account and privacy</h2>
+              <p>This month's use, and your data.</p>
+            </div>
+          </div>
+          <div class="preview-grid">
+            <div class="panel">
+              <h3>This month at your institution</h3>
+              <p id="usage-note" class="fine-print"></p>
+              <ul id="usage-list" class="usage-list"></ul>
+            </div>
+            <div class="panel">
+              <h3>Your data</h3>
+              <p>You can download everything stored about you, or erase your account. Questions or complaints about your data: <a id="privacy-contact" href="/privacy">privacy contact</a>.</p>
+              <div class="stack-form">
+                <button class="secondary-button" type="button" id="export-data">Download my data</button>
+                <a class="text-button" href="/privacy" target="_blank" rel="noopener">Read the privacy notice</a>
+                <button class="danger-button" type="button" id="delete-account">Delete my account</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Admin -->
+        <section class="page hidden" data-page="admin">
+          <div class="page-head"><div><span class="overline">ADMIN</span><h2>Service overview</h2><p>The last 7 days.</p></div></div>
+          <div id="admin-body"></div>
+        </section>
       </main>
     </div>
   </section>
+
+  <!-- Privacy notice and (for learners) age / guardian consent, asked once per notice version -->
+  <div class="consent-backdrop hidden" id="consent-dialog" role="dialog" aria-modal="true" aria-labelledby="consent-title">
+    <form class="consent-card" id="consent-form">
+      <h2 id="consent-title">Before you start</h2>
+      <p>We use your uploads and requests to make your lessons, reviews and videos. Parts of this work are done by AI services (OpenAI, Google, Anthropic and others) under contract. We do not sell your data or use it for advertising.</p>
+      <label class="check-line"><input type="checkbox" id="consent-privacy" required> I have read the <a href="/privacy" target="_blank" rel="noopener">privacy notice</a> and agree to it.</label>
+      <fieldset id="consent-age" class="hidden">
+        <legend>Your age</legend>
+        <label class="check-line"><input type="radio" name="consent-adult" value="yes"> I am 18 or older</label>
+        <label class="check-line"><input type="radio" name="consent-adult" value="no"> I am under 18</label>
+        <div id="consent-guardian" class="hidden">
+          <p class="fine-print">A parent or guardian must agree before you use Professor AI.</p>
+          <input id="guardian-name" maxlength="120" placeholder="Parent or guardian's name">
+          <input id="guardian-email" type="email" maxlength="254" placeholder="Their email">
+          <label class="check-line"><input type="checkbox" id="guardian-agrees"> My parent or guardian has read the notice and agrees.</label>
+        </div>
+      </fieldset>
+      <p class="form-error hidden" id="consent-error"></p>
+      <button class="primary-button" type="submit">Continue</button>
+    </form>
+  </div>
 
   <datalist id="language-options">
     <option value="English"></option>
@@ -1040,6 +1247,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261210-plain-ui"></script>
+  <script src="/static/app.js?v=20261215-classroom"></script>
 </body>
 </html>

@@ -1,8 +1,15 @@
-// The phone page for a live quiz: /q/<code>. No sign-in. Answers are kept on the phone until
-// submitted, so a refresh or a dropped connection does not lose them.
+// The phone page for a live quiz: /q/<code>. No sign-in.
+// Two modes:
+// * self: all questions on the phone; answers are kept on the phone until submitted, so a
+//   refresh or a dropped connection does not lose them.
+// * live (game): the teacher's projector shows one question at a time. This page polls the
+//   server, shows the answer buttons while the question is open, then whether you were right,
+//   your points and your place.
 const $ = (selector) => document.querySelector(selector);
 const LETTERS = "ABCDEF";
-const play = { code: "", participant: "", questions: [], answers: {}, index: 0, startedAt: 0, name: "", roll: "" };
+const SHAPES = ["▲", "◆", "●", "■", "★", "⬟"];
+const play = { code: "", participant: "", questions: [], answers: {}, index: 0, startedAt: 0, name: "", roll: "", mode: "self" };
+const game = { timer: 0, key: "", view: null, sending: false, deadline: 0 };
 
 function storageKey() {
   return `quiz:${play.code}`;
@@ -12,7 +19,7 @@ function save() {
   try {
     localStorage.setItem(storageKey(), JSON.stringify({
       participant: play.participant, answers: play.answers, index: play.index,
-      startedAt: play.startedAt, name: play.name, roll: play.roll,
+      startedAt: play.startedAt, name: play.name, roll: play.roll, mode: play.mode,
     }));
   } catch (_) { /* private browsing: keep going without saving */ }
 }
@@ -22,7 +29,7 @@ function load() {
 }
 
 function show(step) {
-  ["code-step", "name-step", "question-step", "result-step", "closed-step"].forEach((id) => {
+  ["code-step", "name-step", "question-step", "game-step", "result-step", "closed-step"].forEach((id) => {
     $(`#${id}`).classList.toggle("hidden", id !== step);
   });
   $("#question-nav").classList.toggle("hidden", step !== "question-step");
@@ -33,6 +40,11 @@ function escapeHtml(value) {
   const node = document.createElement("div");
   node.textContent = String(value ?? "");
   return node.innerHTML;
+}
+
+// The server sends question_html / option html with maths already turned into safe MathML.
+function richText(html, text) {
+  return html || escapeHtml(text);
 }
 
 async function request(url, options = {}) {
@@ -59,6 +71,7 @@ function setMessage(selector, text = "", error = false) {
 }
 
 function showClosed(title, text) {
+  stopGame();
   $("#closed-title").textContent = title;
   $("#closed-text").textContent = text;
   show("closed-step");
@@ -80,9 +93,11 @@ async function start(code) {
     return;
   }
   document.title = `${info.title} · Live quiz`;
+  play.mode = info.mode || "self";
   const saved = load();
   if (saved?.participant) {
-    Object.assign(play, saved);
+    Object.assign(play, saved, { mode: info.mode || "self" });
+    if (play.mode === "live") return startGame();
     try {
       const resume = await request(`/api/play/${encodeURIComponent(code)}/questions?participant=${encodeURIComponent(play.participant)}`);
       if (resume.submitted) return showResult(resume);
@@ -94,7 +109,8 @@ async function start(code) {
   }
   if (info.status !== "open") return showClosed("This quiz is closed", "Ask your teacher if it will open again.");
   $("#quiz-title").textContent = info.title;
-  $("#quiz-count").textContent = `${info.question_count} questions`;
+  $("#quiz-count").textContent = play.mode === "live" ? `Game · ${info.question_count} questions` : `${info.question_count} questions`;
+  $("#start-button").textContent = play.mode === "live" ? "Join the game" : "Start the quiz";
   if (info.signed_in_as) $("#name-input").placeholder = info.signed_in_as.split("@")[0];
   try { $("#name-input").value = localStorage.getItem("quiz:name") || ""; } catch (_) { /* ignore */ }
   show("name-step");
@@ -114,18 +130,19 @@ $("#name-form").onsubmit = async (event) => {
   const name = $("#name-input").value.trim();
   if (!name) return;
   $("#start-button").disabled = true;
-  setMessage("#name-message", "Starting...");
+  setMessage("#name-message", play.mode === "live" ? "Joining..." : "Starting...");
   try {
     const joined = await request(`/api/play/${encodeURIComponent(play.code)}/join`, {
       method: "POST", body: JSON.stringify({ name, roll_number: $("#roll-input").value.trim() }),
     });
     Object.assign(play, {
-      participant: joined.participant, questions: joined.questions, answers: {}, index: 0,
-      startedAt: Date.now(), name, roll: $("#roll-input").value.trim(),
+      participant: joined.participant, questions: joined.questions || [], answers: {}, index: 0,
+      startedAt: Date.now(), name, roll: $("#roll-input").value.trim(), mode: joined.mode || "self",
     });
     try { localStorage.setItem("quiz:name", name); } catch (_) { /* ignore */ }
     save();
-    showQuestion(0);
+    if (play.mode === "live") startGame();
+    else showQuestion(0);
   } catch (error) {
     setMessage("#name-message", error.message, true);
   } finally {
@@ -133,19 +150,40 @@ $("#name-form").onsubmit = async (event) => {
   }
 };
 
+// ---------------------------------------------------------------------------
+// Self-paced mode
+// ---------------------------------------------------------------------------
+
+function answered(question) {
+  const value = play.answers[question.id];
+  return value !== undefined && value !== null && value !== "";
+}
+
 function showQuestion(index) {
   play.index = index;
   save();
   const question = play.questions[index];
   const total = play.questions.length;
   $("#question-number").textContent = `Question ${index + 1} of ${total}`;
-  $("#progress-bar").style.width = `${(100 * Object.keys(play.answers).length) / total}%`;
-  $("#question-text").textContent = question.question;
-  $("#options").innerHTML = question.options.map((option, position) => `<li>
-      <button class="option ${play.answers[question.id] === option.index ? "chosen" : ""}" type="button" data-index="${option.index}">
-        <b>${LETTERS[position]}</b><span>${escapeHtml(option.text)}</span></button></li>`).join("");
+  $("#progress-bar").style.width = `${(100 * play.questions.filter(answered).length) / total}%`;
+  $("#question-text").innerHTML = richText(question.question_html, question.question);
+  if (question.type === "number") {
+    const value = play.answers[question.id] ?? "";
+    $("#options").innerHTML = `<li class="number-answer">
+      <label>Your answer ${question.unit ? `<small class="unit">in ${escapeHtml(question.unit)}</small>` : ""}
+        <input id="number-input" inputmode="decimal" autocomplete="off" maxlength="30" value="${escapeHtml(value)}" placeholder="e.g. 12.5"></label></li>`;
+    $("#number-input").addEventListener("input", (event) => {
+      play.answers[question.id] = event.target.value.trim();
+      save();
+      $("#progress-bar").style.width = `${(100 * play.questions.filter(answered).length) / total}%`;
+    });
+  } else {
+    $("#options").innerHTML = question.options.map((option, position) => `<li>
+      <button class="option ${question.type === "true_false" ? "tf" : ""} ${play.answers[question.id] === option.index ? "chosen" : ""}" type="button" data-index="${option.index}">
+        ${question.type === "true_false" ? "" : `<b>${LETTERS[position]}</b>`}<span>${richText(option.html, option.text)}</span></button></li>`).join("");
+  }
   $("#dots").innerHTML = play.questions.map((item, position) => `<button type="button" data-jump="${position}"
-      class="${item.id in play.answers ? "done" : ""} ${position === index ? "here" : ""}" aria-label="Question ${position + 1}">${position + 1}</button>`).join("");
+      class="${answered(item) ? "done" : ""} ${position === index ? "here" : ""}" aria-label="Question ${position + 1}">${position + 1}</button>`).join("");
   $("#back-button").disabled = index === 0;
   $("#next-button").textContent = index === total - 1 ? "Submit" : "Next";
   setMessage("#question-message");
@@ -171,7 +209,7 @@ $("#next-button").onclick = () => {
 };
 
 async function submit() {
-  const missing = play.questions.filter((question) => !(question.id in play.answers)).length;
+  const missing = play.questions.filter((question) => !answered(question)).length;
   if (missing && !confirm(`${missing} question${missing === 1 ? " is" : "s are"} not answered. Submit anyway?`)) return;
   $("#next-button").disabled = true;
   setMessage("#question-message", "Submitting...");
@@ -197,15 +235,153 @@ function showResult(result) {
   $("#result-score").innerHTML = `${result.score}<span> / ${result.total}</span>`;
   $("#result-note").textContent = "Here are the right answers. Your teacher can see your score.";
   $("#review").innerHTML = result.review.map((item, index) => {
-    const right = item.chosen === item.answer;
-    const yours = item.chosen === null || item.chosen === undefined ? "Not answered" : item.options[item.chosen];
+    const right = item.correct ?? item.chosen === item.answer;
+    const yours = item.your_answer || (item.chosen === null || item.chosen === undefined ? "" : item.options[item.chosen]) || "Not answered";
+    const correct = item.correct_text ?? item.options[item.answer];
     return `<li class="${right ? "right" : "wrong"}">
-      <p>${index + 1}. ${escapeHtml(item.question)}</p>
+      <p>${index + 1}. ${richText(item.question_html, item.question)}</p>
       <span class="answer ${right ? "good" : "bad"}">${right ? "✓" : "✗"} Your answer: ${escapeHtml(yours)}</span>
-      ${right ? "" : `<span class="answer good">Correct: ${escapeHtml(item.options[item.answer])}</span>`}
-      ${item.explanation ? `<small>${escapeHtml(item.explanation)}</small>` : ""}</li>`;
+      ${right ? "" : `<span class="answer good">Correct: ${escapeHtml(correct)}</span>`}
+      ${item.explanation ? `<small>${richText(item.explanation_html, item.explanation)}</small>` : ""}</li>`;
   }).join("");
   show("result-step");
+}
+
+// ---------------------------------------------------------------------------
+// Game mode
+// ---------------------------------------------------------------------------
+
+function stopGame() {
+  clearTimeout(game.timer);
+  game.timer = 0;
+}
+
+function startGame() {
+  stopGame();
+  game.key = "";
+  show("game-step");
+  pollGame();
+}
+
+async function pollGame() {
+  try {
+    const view = await request(`/api/play/${encodeURIComponent(play.code)}/live?participant=${encodeURIComponent(play.participant)}`);
+    game.view = view;
+    renderGame(view);
+    if (view.phase === "podium") return stopGame();
+  } catch (error) {
+    if (error.status === 404) {
+      try { localStorage.removeItem(storageKey()); } catch (_) { /* ignore */ }
+      return showClosed("Join again", error.message);
+    }
+    // A network blip: keep trying.
+  }
+  game.timer = setTimeout(pollGame, game.view?.phase === "question" ? 1000 : 1500);
+}
+
+function ordinal(n) {
+  const s = ["th", "st", "nd", "rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+
+function renderGame(view) {
+  const key = `${view.phase}:${view.index}:${view.answered ? 1 : 0}:${view.phase === "lobby" ? view.me?.players : ""}`;
+  game.deadline = Date.now() + (view.seconds_left || 0) * 1000;
+  const clock = $("#game-clock");
+  if (key === game.key) {
+    if (clock) updateClock();
+    return;
+  }
+  game.key = key;
+  const me = view.me || {};
+  const box = $("#game-step");
+  if (view.phase === "lobby") {
+    box.innerHTML = `<span class="overline">You're in!</span><h1>${escapeHtml(me.name)}</h1>
+      <div class="big-emoji">👀</div><p class="muted">Look at your teacher's screen. The first question will appear here.</p>
+      <p class="muted names-hint">${me.players} player${me.players === 1 ? "" : "s"} joined</p>`;
+  } else if (view.phase === "question" && view.answered) {
+    box.innerHTML = `<span class="overline">Question ${view.index + 1} of ${view.total}</span>
+      <div class="big-emoji">✅</div><h1>Answer locked in</h1><p class="muted">Wait for the others...</p>`;
+  } else if (view.phase === "question") {
+    const q = view.question;
+    let answers;
+    if (q.type === "number") {
+      answers = `<form id="game-number" class="card number-answer">
+          <label>Your answer ${q.unit ? `<small class="unit">in ${escapeHtml(q.unit)}</small>` : ""}
+            <input id="game-number-input" inputmode="decimal" autocomplete="off" maxlength="30" placeholder="e.g. 12.5" required></label>
+          <button class="button" type="submit">Send</button>
+          <p id="game-message" class="message" role="status"></p></form>`;
+    } else {
+      answers = `<div class="tiles ${q.options.length === 2 ? "one" : ""}">${q.options.map((option, position) => `
+          <button class="tile c${option.index % 6}" type="button" data-answer="${option.index}">
+            <span class="shape" aria-hidden="true">${SHAPES[option.index % 6]}</span><span>${richText(option.html, option.text)}</span></button>`).join("")}</div>
+          <p id="game-message" class="message" role="status"></p>`;
+    }
+    box.innerHTML = `<span class="overline">Question ${view.index + 1} of ${view.total}</span>
+      <div><span class="clock" id="game-clock"></span></div>
+      <p class="question">${richText(q.question_html, q.question)}</p>${answers}`;
+    updateClock();
+    const form = $("#game-number");
+    if (form) {
+      form.onsubmit = (event) => { event.preventDefault(); sendAnswer($("#game-number-input").value.trim()); };
+      $("#game-number-input").focus();
+    }
+  } else if (view.phase === "reveal") {
+    const result = view.result || {};
+    const tone = !result.answered ? "none" : result.correct ? "right" : "wrong";
+    const headline = !result.answered ? "Time's up" : result.correct ? `Correct! +${result.gained}` : "Not this time";
+    box.innerHTML = `<span class="overline">Question ${view.index + 1} of ${view.total}</span>
+      <div class="result-banner ${tone}">${headline}
+        ${result.answered && !result.correct ? `<small>You said: ${escapeHtml(result.your_answer)}</small>` : ""}</div>
+      ${result.correct ? "" : `<p>Right answer: <strong>${richText(result.correct_html, result.correct_text)}</strong></p>`}
+      ${result.explanation_html ? `<p class="muted">${result.explanation_html}</p>` : ""}
+      <div class="stand"><div><b>${me.points}</b><span>points</span></div><div><b>${me.rank ? ordinal(me.rank) : "-"}</b><span>of ${me.players}</span></div></div>`;
+  } else if (view.phase === "podium") {
+    const medal = me.rank === 1 ? "🥇" : me.rank === 2 ? "🥈" : me.rank === 3 ? "🥉" : "🎉";
+    box.innerHTML = `<span class="overline">Game over</span><div class="medal">${medal}</div>
+      <h1>${me.rank ? `You came ${ordinal(me.rank)}` : "Thanks for playing"}</h1>
+      <div class="stand"><div><b>${me.points}</b><span>points</span></div><div><b>${me.score} / ${view.total}</b><span>right</span></div></div>
+      <ol class="review">${(view.podium || []).map((row) => `<li><p>${row.rank}. ${escapeHtml(row.name)}</p><small>${row.points} points</small></li>`).join("")}</ol>`;
+  }
+}
+
+function updateClock() {
+  const clock = $("#game-clock");
+  if (!clock) return;
+  const left = Math.max(0, Math.ceil((game.deadline - Date.now()) / 1000));
+  clock.textContent = left;
+  clock.classList.toggle("low", left <= 5);
+}
+setInterval(updateClock, 250);
+
+$("#game-step").addEventListener("click", (event) => {
+  const tile = event.target.closest("[data-answer]");
+  if (tile) sendAnswer(Number(tile.dataset.answer));
+});
+
+async function sendAnswer(answer) {
+  if (game.sending || !game.view?.question) return;
+  if (answer === "") return;
+  game.sending = true;
+  $$tiles(true);
+  try {
+    await request(`/api/play/${encodeURIComponent(play.code)}/answer`, {
+      method: "POST",
+      body: JSON.stringify({ participant: play.participant, question_id: game.view.question.id, answer }),
+    });
+    game.view.answered = true;
+    renderGame(game.view);
+  } catch (error) {
+    const message = $("#game-message");
+    if (message) { message.textContent = error.message; message.classList.add("error"); }
+    $$tiles(false);
+  } finally {
+    game.sending = false;
+  }
+}
+
+function $$tiles(disabled) {
+  document.querySelectorAll("#game-step .tile, #game-step button[type=submit]").forEach((button) => { button.disabled = disabled; });
 }
 
 $("#closed-retry").onclick = () => start(play.code);

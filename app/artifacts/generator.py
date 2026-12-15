@@ -1,5 +1,6 @@
 import contextvars
 import json
+import logging
 import re
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -11,18 +12,20 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Cm, Inches, Pt, RGBColor
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFError, TTFont
+from reportlab.platypus import Image as PdfImage
 from reportlab.platypus import (
+    KeepTogether,
     PageBreak,
     Paragraph,
     SimpleDocTemplate,
@@ -31,6 +34,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.core.config import settings
 from app.core import labels, languages
 from app.core.labels import T, fmt
 
@@ -39,6 +43,8 @@ CYAN = "22A6B6"
 INK = "253247"
 MUTED = "667386"
 LIGHT = "F3F6FA"
+ACCENT = "1F6F6A"  # the guide's one accent colour (teal), as in the figures
+ACCENT_TINT = "E6F2F0"
 LINE = "DDE4ED"
 WHITE = "FFFFFF"
 _OPTION_PREFIX = re.compile(r"^\s*(?:option\s+)?[A-Ha-h]\s*[.):\-]\s*", re.IGNORECASE)
@@ -320,23 +326,108 @@ def create_artifacts(
     base = _safe_title(result.get("title", "lesson"))
     json_path = output_dir / f"{base}.json"
     json_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    builders = (
-        (_create_docx, output_dir / f"{base}.docx"),
-        (_create_pdf, output_dir / f"{base}.pdf"),
-        (_create_pptx, output_dir / f"{base}.pptx"),
-    )
     # Each exporter writes a different file and has no shared mutable document state. Running
     # them together shortens the post-generation wait without changing any output format.
     # The lesson language picks fonts that cover its script in every file.
     sample = " ".join(str(result.get(key) or "") for key in ("title", "summary"))
     with languages.using_language(result.get("language"), sample), labels.using_labels(result.get("language")):
+        # Figures are drawn once and placed in the teacher's guide (DOCX and PDF).
+        figures = _draw_figures(result, output_dir / FIGURES_DIR)
+        guide = _with_figures(result, figures)
+        builders = (
+            (_create_docx, guide, output_dir / f"{base}.docx"),
+            (_create_pdf, guide, output_dir / f"{base}.pdf"),
+            (_create_pptx, guide, output_dir / f"{base}.pptx"),  # slides show the figures too
+        )
         with ThreadPoolExecutor(max_workers=len(builders), thread_name_prefix="artifact") as executor:
             futures = [
-                executor.submit(contextvars.copy_context().run, builder, result, destination, author=author)
-                for builder, destination in builders
+                executor.submit(contextvars.copy_context().run, builder, content, destination, author=author)
+                for builder, content, destination in builders
             ]
             generated = [future.result() for future in futures]
-    return [json_path, *generated]
+    return [json_path, *generated, *(Path(figure.png) for figure in figures if figure)]
+
+
+# ---------------------------------------------------------------------------
+# Lesson figures (drawn by app.visuals)
+# ---------------------------------------------------------------------------
+
+FIGURES_DIR = "figures"
+FIGURE_MANIFEST = "figures.json"
+
+
+def _draw_figures(result: dict, figures_dir: Path) -> list:
+    """Draw one figure per lecture section. Never fails the documents: errors give no figure."""
+    try:
+        from app.visuals import render_lesson_figures
+
+        figures = render_lesson_figures(result, figures_dir)
+    except Exception:  # noqa: BLE001 - figures are an addition, documents must still be written
+        logging.getLogger(__name__).exception("Lesson figures could not be drawn")
+        return []
+    manifest = [
+        {
+            "section": index,
+            "number": number,
+            "filename": Path(figure.png).name,
+            "kind": figure.kind,
+            "caption": figure.caption,
+            "alt_text": figure.alt_text,
+            "credit": figure.credit,
+            "source_url": figure.source_url,
+        }
+        for number, (index, figure) in enumerate(
+            ((i, f) for i, f in enumerate(figures) if f), start=1
+        )
+    ]
+    if manifest:
+        (figures_dir / FIGURE_MANIFEST).write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    return figures
+
+
+def figure_manifest(output_dir: Path) -> list[dict]:
+    """The captions and file names of a lesson's figures, in order (empty when there are none)."""
+    path = output_dir / FIGURES_DIR / FIGURE_MANIFEST
+    if not path.exists():
+        return []
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _with_figures(result: dict, figures: list) -> dict:
+    """A copy of the lesson whose section contents carry their drawn figure and its number."""
+    if not any(figures):
+        return result
+    sections = []
+    number = 0
+    for index, section in enumerate(result.get("lecture_sections") or []):
+        figure = figures[index] if index < len(figures) else None
+        if figure and isinstance(section, dict) and isinstance(section.get("content"), dict):
+            number += 1
+            content = {**section["content"], "_figure": figure, "_figure_number": number}
+            section = {**section, "content": content}
+        sections.append(section)
+    return {**result, "lecture_sections": sections}
+
+
+def _figure_size(figure, max_width: float, max_height: float) -> tuple[float, float]:
+    """Display size in inches. A full-width drawing (1000 units, 2000 px) fills max_width."""
+    width = max_width * min(1.0, figure.width / 2000)
+    height = width * figure.height / figure.width
+    if height > max_height:
+        width, height = width * max_height / height, max_height
+    return width, height
+
+
+def _figure_caption_text(figure, number: int) -> str:
+    caption = fmt("Figure {number}", number=number)
+    if figure.caption:
+        caption = f"{caption}. {figure.caption}"
+    return caption
 
 
 # ---------------------------------------------------------------------------
@@ -344,8 +435,12 @@ def create_artifacts(
 # ---------------------------------------------------------------------------
 
 
-def _set_docx_font(run, *, size: float, color: str = INK, bold: bool = False) -> None:
-    font_name = "Cambria Math" if _contains_math(run.text) else "Arial"
+BODY_FONT = "Georgia"  # reading text (installed with Windows, macOS and Office)
+HEAD_FONT = "Arial"  # headings, labels and table headers
+
+
+def _set_docx_font(run, *, size: float, color: str = INK, bold: bool = False, font: str | None = None) -> None:
+    font_name = "Cambria Math" if _contains_math(run.text) else (font or (HEAD_FONT if bold else BODY_FONT))
     run.font.name = font_name
     fonts = run._element.get_or_add_rPr().rFonts
     for attribute in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
@@ -413,36 +508,38 @@ def _add_page_number(paragraph) -> None:
 
 def _configure_docx(doc: Document, title: str, *, author: str = "") -> None:
     section = doc.sections[0]
-    section.page_width = Inches(8.5)
-    section.page_height = Inches(11)
-    section.top_margin = Inches(0.78)
-    section.bottom_margin = Inches(0.72)
-    section.left_margin = Inches(0.82)
-    section.right_margin = Inches(0.82)
+    # A4, the paper size used in India and most of the world.
+    section.page_width = Cm(21.0)
+    section.page_height = Cm(29.7)
+    section.top_margin = Cm(2.1)
+    section.bottom_margin = Cm(2.0)
+    section.left_margin = Cm(2.0)
+    section.right_margin = Cm(2.0)
     section.header_distance = Inches(0.35)
     section.footer_distance = Inches(0.35)
 
     normal = doc.styles["Normal"]
-    normal.font.name = "Arial"
-    normal._element.rPr.rFonts.set(qn("w:ascii"), "Arial")
-    normal._element.rPr.rFonts.set(qn("w:hAnsi"), "Arial")
+    normal.font.name = BODY_FONT
+    normal._element.rPr.rFonts.set(qn("w:ascii"), BODY_FONT)
+    normal._element.rPr.rFonts.set(qn("w:hAnsi"), BODY_FONT)
     _set_script_fonts(normal._element.rPr.rFonts)
     normal.font.size = Pt(10.5)
     normal.font.color.rgb = _color(INK)
     normal.paragraph_format.space_after = Pt(6)
-    normal.paragraph_format.line_spacing = 1.15
+    normal.paragraph_format.line_spacing = 1.2
 
     for style_name, size, color, before, after in (
-        ("Title", 26, "000000", 0, 8),
-        ("Subtitle", 12, "000000", 0, 18),
-        ("Heading 1", 17, "000000", 18, 8),
-        ("Heading 2", 13.5, "000000", 13, 6),
-        ("Heading 3", 11.5, "000000", 9, 4),
+        ("Title", 30, "1F2A37", 0, 8),
+        ("Subtitle", 11, MUTED, 0, 18),
+        ("Heading 1", 19, "1F2A37", 18, 8),
+        ("Heading 2", 13, "1F2A37", 14, 6),
+        ("Heading 3", 11, "1F2A37", 10, 4),
     ):
         style = doc.styles[style_name]
-        style.font.name = "Arial"
-        style._element.rPr.rFonts.set(qn("w:ascii"), "Arial")
-        style._element.rPr.rFonts.set(qn("w:hAnsi"), "Arial")
+        family = BODY_FONT if style_name == "Title" else HEAD_FONT
+        style.font.name = family
+        style._element.rPr.rFonts.set(qn("w:ascii"), family)
+        style._element.rPr.rFonts.set(qn("w:hAnsi"), family)
         _set_script_fonts(style._element.rPr.rFonts)
         style.font.size = Pt(size)
         style.font.color.rgb = _color(color)
@@ -450,12 +547,18 @@ def _configure_docx(doc: Document, title: str, *, author: str = "") -> None:
         style.paragraph_format.space_before = Pt(before)
         style.paragraph_format.space_after = Pt(after)
         style.paragraph_format.keep_with_next = True
+        p_pr = style._element.find(qn("w:pPr"))
+        if p_pr is not None and p_pr.find(qn("w:pBdr")) is not None:
+            p_pr.remove(p_pr.find(qn("w:pBdr")))  # the template's line under the title
 
+    # The cover page has no running head or page number.
+    section.different_first_page_header_footer = True
     header = section.header.paragraphs[0]
     header.text = T(REFERENCE_LABEL)
-    _set_docx_font(header.runs[0], size=8.5, color=MUTED, bold=True)
+    _set_docx_font(header.runs[0], size=7.5, color=MUTED, bold=True)
     footer = section.footer.paragraphs[0]
     _add_page_number(footer)
+    footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
 
     # Neutral properties: replaces the python-docx template defaults.
     props = doc.core_properties
@@ -469,25 +572,83 @@ def _configure_docx(doc: Document, title: str, *, author: str = "") -> None:
 
 
 def _add_docx_cover(doc: Document, result: dict) -> None:
+    overview = result.get("overview") if isinstance(result.get("overview"), dict) else {}
     title = _plain_text(result.get("title"), T("Untitled"))
     kicker = doc.add_paragraph()
-    kicker.paragraph_format.space_before = Pt(22)
-    kicker.paragraph_format.space_after = Pt(10)
-    run = kicker.add_run(T("TEACHER'S GUIDE"))
-    _set_docx_font(run, size=9, color=CYAN, bold=True)
+    kicker.paragraph_format.space_before = Pt(70)
+    kicker.paragraph_format.space_after = Pt(16)
+    course = _document_subject(result)
+    run = kicker.add_run(T("TEACHER'S GUIDE") + (f"  ·  {course}" if course else ""))
+    _set_docx_font(run, size=8.5, color=ACCENT, bold=True)
+    run.font.all_caps = True
+    _letter_spacing(run, 30)
 
     title_p = doc.add_paragraph(style="Title")
     title_p.add_run(title)
     subtitle = doc.add_paragraph(style="Subtitle")
     subtitle.add_run(_cover_subtitle(result))
+    _bottom_rule(subtitle)
 
-    p = doc.add_paragraph()
-    p.paragraph_format.space_before = Pt(8)
-    p.paragraph_format.space_after = Pt(12)
-    label = p.add_run(T("Teacher's copy: "))
-    _set_docx_font(label, size=9.5, color="000000", bold=True)
-    body = p.add_run(T(REFERENCE_NOTE))
-    _set_docx_font(body, size=9.5, color=INK)
+    purpose = _plain_text(overview.get("lesson_purpose"))
+    if purpose:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_before = Pt(18)
+        p.paragraph_format.space_after = Pt(18)
+        run = p.add_run(purpose)
+        _set_docx_font(run, size=14, color=INK)
+        run.italic = True
+
+    sections = [item for item in _as_list(result.get("lecture_sections")) if isinstance(item, dict)]
+    facts = [
+        (T("Audience"), _plain_text(overview.get("audience"))),
+        (T("Duration"), fmt("{minutes} minutes", minutes=overview.get("duration_minutes", ""))
+         if overview.get("duration_minutes") else ""),
+        (T("Level"), _plain_text(overview.get("difficulty")).capitalize()),
+        (T("Parts"), str(len(sections)) if sections else ""),
+    ]
+    facts = [fact for fact in facts if fact[1]]
+    if facts:
+        table = doc.add_table(rows=2, cols=len(facts))
+        table.alignment = WD_TABLE_ALIGNMENT.LEFT
+        for index, (label, value) in enumerate(facts):
+            label_run = table.cell(0, index).paragraphs[0].add_run(label)
+            _set_docx_font(label_run, size=7, color=MUTED, bold=True)
+            label_run.font.all_caps = True
+            value_run = table.cell(1, index).paragraphs[0].add_run(value)
+            _set_docx_font(value_run, size=11, color=INK)
+            for row in (0, 1):
+                table.cell(row, index).paragraphs[0].paragraph_format.space_after = Pt(1)
+
+    spacer = doc.add_paragraph()
+    spacer.paragraph_format.space_before = Pt(150)
+    _add_docx_box(doc, T("Teacher's copy"), T(REFERENCE_NOTE), ACCENT_TINT, ACCENT)
+    doc.add_page_break()
+
+
+def _letter_spacing(run, twentieths: int) -> None:
+    spacing = OxmlElement("w:spacing")
+    spacing.set(qn("w:val"), str(twentieths))
+    run._element.get_or_add_rPr().append(spacing)
+
+
+def _bottom_rule(paragraph, color: str = "D5DCE3", size: int = 6) -> None:
+    p_pr = paragraph._p.get_or_add_pPr()
+    borders = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    for key, value in (("w:val", "single"), ("w:sz", str(size)), ("w:space", "8"), ("w:color", color)):
+        bottom.set(qn(key), value)
+    borders.append(bottom)
+    p_pr.append(borders)
+
+
+def _top_rule(paragraph, color: str, size: int = 18) -> None:
+    p_pr = paragraph._p.get_or_add_pPr()
+    borders = OxmlElement("w:pBdr")
+    top = OxmlElement("w:top")
+    for key, value in (("w:val", "single"), ("w:sz", str(size)), ("w:space", "4"), ("w:color", color)):
+        top.set(qn(key), value)
+    borders.append(top)
+    p_pr.append(borders)
 
 
 def _cover_subtitle(result: dict) -> str:
@@ -507,10 +668,21 @@ def _add_docx_bullet(doc: Document, text: Any, *, level: int = 0) -> None:
 
 
 def _add_docx_number(doc: Document, text: Any) -> None:
-    paragraph = doc.add_paragraph(style="List Number")
+    """Numbered line. Numbering restarts at 1 for each new list (Word's shared "List Number"
+    style would carry on counting from the previous list in the document)."""
+    body = doc.element.body
+    previous = body[-2] if len(body) > 1 and body[-1].tag == qn("w:sectPr") else (body[-1] if len(body) else None)
+    last, count = getattr(doc, "_numbered_last", (None, 0))
+    count = count + 1 if previous is not None and previous is last else 1
+    paragraph = doc.add_paragraph()
     paragraph.paragraph_format.space_after = Pt(4)
+    paragraph.paragraph_format.left_indent = Cm(0.75)
+    paragraph.paragraph_format.first_line_indent = Cm(-0.75)
+    paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(0.75))
+    _set_docx_font(paragraph.add_run(f"{count}.\t"), size=10, color=MUTED, font=HEAD_FONT)
     run = paragraph.add_run(_plain_text(text))
     _set_docx_font(run, size=10)
+    doc._numbered_last = (paragraph._p, count)
 
 
 def _add_docx_labelled(doc: Document, label: str, value: Any) -> None:
@@ -525,8 +697,179 @@ def _add_docx_labelled(doc: Document, label: str, value: Any) -> None:
     _set_docx_font(body, size=10.5)
 
 
+def _add_docx_figure(doc: Document, figure, number: int) -> None:
+    """The figure centred at text width, then its caption and any image credit."""
+    width, height = _figure_size(figure, 6.5, 7.6)
+    picture = doc.add_paragraph()
+    picture.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    picture.paragraph_format.space_before = Pt(6)
+    picture.paragraph_format.space_after = Pt(3)
+    picture.paragraph_format.keep_with_next = True
+    picture.add_run().add_picture(figure.png, width=Inches(width), height=Inches(height))
+    # Alt text for screen readers lives in the drawing's description.
+    for doc_pr in picture._p.iter(qn("wp:docPr")):
+        doc_pr.set("descr", figure.alt_text or figure.caption or "")
+    caption = doc.add_paragraph()
+    caption.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    caption.paragraph_format.space_after = Pt(2 if figure.credit else 9)
+    _set_docx_font(caption.add_run(_figure_caption_text(figure, number)), size=9, color=MUTED)
+    if figure.credit:
+        credit = doc.add_paragraph()
+        credit.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        credit.paragraph_format.space_after = Pt(9)
+        _set_docx_font(credit.add_run(figure.credit), size=7.5, color=MUTED)
+
+
 def _add_docx_callout(doc: Document, label: str, value: Any, fill: str = LIGHT) -> None:
-    _add_docx_labelled(doc, label, value)
+    _add_docx_box(doc, label, value, fill, _BOX_LABEL_COLORS.get(fill.upper(), NAVY))
+
+
+_BOX_LABEL_COLORS = {"EAF6F0": "56702B", "FFF7E7": "9A6A12", "FBF1DD": "9A6A12", "E6F2F0": "1F6F6A"}
+
+
+def _add_docx_box(doc: Document, label: str, value: Any, fill: str, label_color: str,
+                  body: list | None = None) -> None:
+    """A light shaded box: small capital label, then paragraphs (or prepared parts)."""
+    text = _plain_text(value)
+    if not text and not body:
+        return
+    table = doc.add_table(rows=1, cols=1)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    cell = table.cell(0, 0)
+    _shade_cell(cell, fill)
+    _set_cell_margins(cell, top=140, start=220, bottom=110, end=220)
+    _no_borders(table)
+    _keep_row_together(table)
+    first = cell.paragraphs[0]
+    first.paragraph_format.space_after = Pt(3)
+    first.paragraph_format.keep_with_next = True
+    label_run = first.add_run(label)
+    _set_docx_font(label_run, size=7.5, color=label_color, bold=True)
+    label_run.font.all_caps = True  # shown in capitals; the text itself keeps its case
+    _letter_spacing(label_run, 16)
+    for part in body or _split_paragraphs(text):
+        if isinstance(part, tuple):  # ("bullet"|"number"|"strong", text)
+            kind, value_text = part
+            paragraph = cell.add_paragraph()
+            paragraph.paragraph_format.space_after = Pt(2)
+            if kind in {"bullet", "number"}:
+                paragraph.paragraph_format.left_indent = Cm(0.5)
+                paragraph.paragraph_format.first_line_indent = Cm(-0.4)
+                marker = "•\u2002" if kind == "bullet" else ""
+                run = paragraph.add_run(marker + _plain_text(value_text))
+                _set_docx_font(run, size=10)
+            elif kind == "label":
+                run = paragraph.add_run(_plain_text(value_text))
+                _set_docx_font(run, size=7, color=MUTED, bold=True)
+                run.font.all_caps = True
+                paragraph.paragraph_format.space_before = Pt(4)
+            else:
+                run = paragraph.add_run(_plain_text(value_text))
+                _set_docx_font(run, size=10.2, bold=True)
+        else:
+            paragraph = cell.add_paragraph()
+            paragraph.paragraph_format.space_after = Pt(3)
+            _set_docx_font(paragraph.add_run(_plain_text(part)), size=10.2)
+    gap = doc.add_paragraph()
+    gap.paragraph_format.space_after = Pt(2)
+    gap.paragraph_format.line_spacing = Pt(6)
+
+
+def _no_borders(table) -> None:
+    table_properties = table._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        element = OxmlElement(f"w:{edge}")
+        element.set(qn("w:val"), "nil")
+        borders.append(element)
+    table_properties.append(borders)
+
+
+def _keep_row_together(table) -> None:
+    for row in table.rows:
+        tr_pr = row._tr.get_or_add_trPr()
+        cant_split = OxmlElement("w:cantSplit")
+        tr_pr.append(cant_split)
+
+
+def _split_paragraphs(text: str) -> list[str]:
+    from app.artifacts.guide_html import _paragraphs
+
+    return _paragraphs(text)
+
+
+def _add_docx_prose(doc: Document, value: Any) -> None:
+    for paragraph_text in _split_paragraphs(_plain_text(value)):
+        paragraph = doc.add_paragraph()
+        paragraph.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        paragraph.paragraph_format.space_after = Pt(7)
+        _set_docx_font(paragraph.add_run(paragraph_text), size=10.8)
+
+
+def _add_docx_formulas(doc: Document, formulas: Any, part: int) -> None:
+    """Display equations in Word's own format (editable), numbered (part.n), with their meaning."""
+    from app.visuals.equations import latex_to_omml
+
+    for index, formula in enumerate(_as_list(formulas), start=1):
+        if not isinstance(formula, dict) or not str(formula.get("latex") or "").strip():
+            continue
+        # Book-style display equation: centred on a centre tab, number on a right tab.
+        paragraph = doc.add_paragraph()
+        paragraph.paragraph_format.space_before = Pt(6)
+        paragraph.paragraph_format.space_after = Pt(1)
+        paragraph.paragraph_format.keep_with_next = True
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(8.5), WD_TAB_ALIGNMENT.CENTER)
+        paragraph.paragraph_format.tab_stops.add_tab_stop(Cm(17.0), WD_TAB_ALIGNMENT.RIGHT)
+        paragraph.add_run("\t")
+        _append_equation(paragraph, latex_to_omml(formula.get("latex")), formula.get("latex"))
+        number = paragraph.add_run(f"\t({part}.{index})")
+        _set_docx_font(number, size=9, color=MUTED, font=HEAD_FONT)
+        meaning = _plain_text(formula.get("meaning"))
+        if meaning:
+            note = doc.add_paragraph()
+            note.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            note.paragraph_format.space_after = Pt(8)
+            _set_docx_font(note.add_run(meaning), size=9, color=MUTED)
+
+
+def _append_equation(paragraph, omml: str, latex: Any) -> None:
+    """Insert an OMML equation; if conversion failed, the LaTeX is shown as plain text."""
+    if omml:
+        from docx.oxml import parse_xml
+
+        from app.visuals.equations import OMML_NS
+
+        element = parse_xml(omml.replace("<m:oMath>", f'<m:oMath xmlns:m="{OMML_NS}">', 1))
+        paragraph._p.append(element)
+        return
+    _set_docx_font(paragraph.add_run(_plain_text(latex)), size=11, font="Cambria Math")
+
+
+def _cell_border(cell, edge: str, color: str, size: int) -> None:
+    tc_pr = cell._tc.get_or_add_tcPr()
+    borders = tc_pr.find(qn("w:tcBorders"))
+    if borders is None:
+        borders = OxmlElement("w:tcBorders")
+        tc_pr.append(borders)
+    element = OxmlElement(f"w:{edge}")
+    for key, value in (("w:val", "single"), ("w:sz", str(size)), ("w:color", color)):
+        element.set(qn(key), value)
+    borders.append(element)
+
+
+def _rule_borders(table) -> None:
+    """Rows separated by thin rules only, like a book table (no boxes or vertical lines)."""
+    table_properties = table._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for edge, value in (("top", "nil"), ("left", "nil"), ("right", "nil"), ("insideV", "nil"),
+                        ("bottom", "single"), ("insideH", "single")):
+        element = OxmlElement(f"w:{edge}")
+        element.set(qn("w:val"), value)
+        if value == "single":
+            element.set(qn("w:sz"), "4")
+            element.set(qn("w:color"), "D5DCE3")
+        borders.append(element)
+    table_properties.append(borders)
 
 
 def _add_docx_table(doc: Document, headers: list[str], rows: list[list[Any]], widths: list[float]):
@@ -535,7 +878,7 @@ def _add_docx_table(doc: Document, headers: list[str], rows: list[list[Any]], wi
     table = doc.add_table(rows=1, cols=len(headers))
     table.alignment = WD_TABLE_ALIGNMENT.LEFT
     table.autofit = False
-    _set_table_borders(table)
+    _rule_borders(table)
     table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
     for index, width in enumerate(widths):
         table.columns[index].width = Inches(width)
@@ -543,20 +886,21 @@ def _add_docx_table(doc: Document, headers: list[str], rows: list[list[Any]], wi
     for index, header in enumerate(headers):
         header_cells[index].width = Inches(widths[index])
         header_cells[index].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-        _shade_cell(header_cells[index], NAVY)
-        _set_cell_margins(header_cells[index], top=100, bottom=100)
+        _set_cell_margins(header_cells[index], top=80, bottom=80)
+        _cell_border(header_cells[index], "bottom", "1F2A37", 10)
         p = header_cells[index].paragraphs[0]
         p.paragraph_format.space_after = Pt(0)
         run = p.add_run(header)
-        _set_docx_font(run, size=9, color=WHITE, bold=True)
+        _set_docx_font(run, size=7.5, color=MUTED, bold=True)
+        run.font.all_caps = True
     for row_index, values in enumerate(rows):
-        cells = table.add_row().cells
+        row = table.add_row()
+        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+        cells = row.cells
         for index, value in enumerate(values):
             cells[index].width = Inches(widths[index])
             cells[index].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
             _set_cell_margins(cells[index], top=90, bottom=90)
-            if row_index % 2:
-                _shade_cell(cells[index], "F7F9FC")
             p = cells[index].paragraphs[0]
             p.paragraph_format.space_after = Pt(0)
             run = p.add_run(_plain_text(value))
@@ -599,15 +943,6 @@ def _render_teaching_docx(doc: Document, result: dict) -> None:
         for item in prerequisites:
             _add_docx_bullet(doc, item)
 
-    formulas = _as_list(overview.get("core_formulas"))
-    if formulas:
-        doc.add_heading(T("Core Formula Sheet"), level=2)
-        _add_docx_table(
-            doc,
-            [T("Concept and Formula")],
-            [[item] for item in formulas],
-            [6.7],
-        )
 
     objectives = _as_list(result.get("learning_objectives"))
     if objectives:
@@ -616,6 +951,8 @@ def _render_teaching_docx(doc: Document, result: dict) -> None:
             _add_docx_number(doc, _objective_reference(item))
 
     sections = _as_list(result.get("lecture_sections"))
+    if not sections:
+        _add_docx_formula_sheet(doc, result)
     if sections:
         doc.add_heading(T("Session Plan"), level=1)
         plan_rows = []
@@ -641,18 +978,35 @@ def _render_teaching_docx(doc: Document, result: dict) -> None:
                 ]
             )
         _add_docx_table(doc, [T("Time"), T("Section"), T("Teaching Focus")], plan_rows, [0.8, 2.35, 3.55])
+        _add_docx_formula_sheet(doc, result)
 
         doc.add_page_break()
         doc.add_heading(T("Detailed Lecture Notes"), level=1)
+        part = 0
         for section in sections:
             if not isinstance(section, dict):
                 doc.add_heading(T("Lecture Section"), level=2)
                 _add_docx_bullet(doc, section)
                 continue
+            part += 1
+            if part > 1:
+                doc.add_page_break()
             minutes = section.get("minutes")
-            suffix = "  |  " + fmt("{minutes} minutes", minutes=minutes) if minutes else ""
-            doc.add_heading(_plain_text(section.get("title"), T("Lecture Section")) + suffix, level=2)
-            _render_teaching_section_docx(doc, section.get("content", {}))
+            kicker = doc.add_paragraph()
+            kicker.paragraph_format.space_before = Pt(10 if part == 1 else 0)
+            kicker.paragraph_format.space_after = Pt(2)
+            kicker.paragraph_format.keep_with_next = True
+            _top_rule(kicker, ACCENT)
+            kicker_run = kicker.add_run(
+                f"{T('Part')} {part}" + ("  ·  " + fmt("{minutes} minutes", minutes=minutes) if minutes else "")
+            )
+            _set_docx_font(kicker_run, size=8, color=ACCENT, bold=True)
+            kicker_run.font.all_caps = True
+            _letter_spacing(kicker_run, 20)
+            heading = doc.add_heading(_plain_text(section.get("title"), T("Lecture Section")), level=2)
+            for run in heading.runs:
+                _set_docx_font(run, size=17, color="1F2A37", bold=True, font=BODY_FONT)
+            _render_teaching_section_docx(doc, section.get("content", {}), part)
 
     _render_teaching_assessment_docx(doc, result)
 
@@ -673,45 +1027,66 @@ def _render_teaching_docx(doc: Document, result: dict) -> None:
     _render_quality_notes_docx(doc, result)
 
 
-def _render_teaching_section_docx(doc: Document, content: Any) -> None:
+def _render_teaching_section_docx(doc: Document, content: Any, part: int = 1) -> None:
     if not isinstance(content, dict):
         for item in _as_list(content):
             _add_docx_bullet(doc, item)
         return
-    _add_docx_labelled(doc, T("Explanation"), content.get("explanation"))
+    # The explanation reads as running text; the figure follows its first paragraph.
+    paragraphs = _split_paragraphs(_plain_text(content.get("explanation")))
+    if paragraphs:
+        _add_docx_prose(doc, paragraphs[0])
+    if content.get("_figure"):
+        _add_docx_figure(doc, content["_figure"], content.get("_figure_number") or 1)
+    for paragraph_text in paragraphs[1:]:
+        _add_docx_prose(doc, paragraph_text)
+    _add_docx_formulas(doc, content.get("formulas"), part)
+
     key_points = _as_list(content.get("key_points"))
     if key_points:
-        doc.add_heading(T("Key Points"), level=3)
-        for point in key_points:
-            _add_docx_bullet(doc, point)
-    for label, key, fill in (
-        (T("Classroom activity"), "classroom_activity", "EAF7F8"),
-        (T("Concept check"), "concept_check", "EEF3FA"),
-        (T("Mini discussion"), "mini_discussion", "F3F0FB"),
-        (T("Teaching tip"), "teaching_tip", "FFF7E7"),
-        (T("Closing prompt"), "closing_prompt", "EEF3FA"),
-        (T("Expected answer"), "expected_answer", "EAF6F0"),
-    ):
-        _add_docx_callout(doc, label, content.get(key), fill)
+        _add_docx_box(doc, T("Key Points"), "", ACCENT_TINT, ACCENT,
+                      body=[("bullet", point) for point in key_points])
     for key in ("worked_example", "worked_examples"):
         examples = _as_list(content.get(key))
         for index, example in enumerate(examples, start=1):
+            label = T("Worked example") + (f" {index}" if len(examples) > 1 else "")
             if isinstance(example, dict):
-                doc.add_heading(f"Worked Example {index}", level=3)
-                _add_docx_labelled(doc, T("Problem"), example.get("problem"))
-                _add_docx_callout(doc, T("Solution"), example.get("solution"), "EAF6F0")
+                steps = _solution_steps(example.get("solution"))
+                body = [("strong", example.get("problem")), ("label", T("Solution"))]
+                body += [("number", f"{n}. {step}") for n, step in enumerate(steps, start=1)] \
+                    if len(steps) > 1 else [_plain_text(example.get("solution"))]
+                _add_docx_box(doc, label, "", "EEF3F9", "2C5A8C", body=body)
             elif example:
-                _add_docx_callout(doc, T("Worked example"), example)
+                _add_docx_box(doc, label, example, "EEF3F9", "2C5A8C")
+    for label, key, fill in (
+        (T("Classroom activity"), "classroom_activity", "E7EEF7"),
+        (T("Concept check"), "concept_check", "F0EAF4"),
+        (T("Mini discussion"), "mini_discussion", "F0EAF4"),
+        (T("Closing prompt"), "closing_prompt", "F0EAF4"),
+        (T("Expected answer"), "expected_answer", "EAF6F0"),
+    ):
+        _add_docx_callout(doc, label, content.get(key), fill)
     board_work = _as_list(content.get("board_work"))
     if board_work:
-        doc.add_heading(T("Board / Slide Work"), level=3)
-        for item in board_work:
-            _add_docx_bullet(doc, item)
+        _add_docx_box(doc, T("Board / Slide Work"), "", LIGHT, NAVY,
+                      body=[("bullet", item) for item in board_work])
     common_errors = _as_list(content.get("common_errors"))
     if common_errors:
-        doc.add_heading(T("Common Errors to Address"), level=3)
-        for item in common_errors:
-            _add_docx_bullet(doc, item)
+        _add_docx_box(doc, T("Common Errors to Address"), "", "FBF1DD", "9A6A12",
+                      body=[("bullet", item) for item in common_errors])
+    tip = _plain_text(content.get("teaching_tip"))
+    if tip:
+        paragraph = doc.add_paragraph()
+        paragraph.paragraph_format.left_indent = Cm(0.4)
+        paragraph.paragraph_format.space_before = Pt(4)
+        paragraph.paragraph_format.space_after = Pt(9)
+        _left_rule(paragraph, "9A6A12")
+        label_run = paragraph.add_run(T("Teaching tip") + "\n")
+        _set_docx_font(label_run, size=7.5, color="9A6A12", bold=True)
+        label_run.font.all_caps = True
+        tip_run = paragraph.add_run(tip)
+        _set_docx_font(tip_run, size=10)
+        tip_run.italic = True
     source_refs = _as_list(content.get("source_refs"))
     if source_refs:
         p = doc.add_paragraph()
@@ -719,7 +1094,57 @@ def _render_teaching_section_docx(doc: Document, content: Any) -> None:
         run = p.add_run(
             T("Source references: ") + "; ".join(_plain_text(item) for item in source_refs)
         )
-        _set_docx_font(run, size=8.5, color=MUTED)
+        _set_docx_font(run, size=8, color=MUTED, font=HEAD_FONT)
+
+
+def _solution_steps(value: Any) -> list[str]:
+    from app.artifacts.guide_html import _steps
+
+    return _steps(value)
+
+
+def _left_rule(paragraph, color: str, size: int = 12) -> None:
+    p_pr = paragraph._p.get_or_add_pPr()
+    borders = OxmlElement("w:pBdr")
+    left = OxmlElement("w:left")
+    for key, value in (("w:val", "single"), ("w:sz", str(size)), ("w:space", "8"), ("w:color", color)):
+        left.set(qn(key), value)
+    borders.append(left)
+    p_pr.append(borders)
+
+
+def _add_docx_formula_sheet(doc: Document, result: dict) -> None:
+    """Every section formula (as Word equations) plus the overview's formula lines."""
+    from app.visuals.equations import latex_to_omml
+
+    overview = result.get("overview") if isinstance(result.get("overview"), dict) else {}
+    rows: list[tuple[str, Any, str]] = []
+    sections = [item for item in _as_list(result.get("lecture_sections")) if isinstance(item, dict)]
+    for part, section in enumerate(sections, start=1):
+        content = section.get("content") if isinstance(section.get("content"), dict) else {}
+        for index, formula in enumerate(_as_list(content.get("formulas")), start=1):
+            if isinstance(formula, dict) and str(formula.get("latex") or "").strip():
+                rows.append((f"({part}.{index})", formula, _plain_text(formula.get("meaning"))))
+    lines = [item for item in _as_list(overview.get("core_formulas")) if _plain_text(item)]
+    if not rows and not lines:
+        return
+    doc.add_heading(T("Core Formula Sheet"), level=2)
+    if rows:
+        table = doc.add_table(rows=0, cols=3)
+        _rule_borders(table)
+        for number, formula, meaning in rows:
+            cells = table.add_row().cells
+            for cell, width in zip(cells, (Cm(1.4), Cm(7.6), Cm(8.0)), strict=True):
+                cell.width = width
+                _set_cell_margins(cell, top=80, bottom=80)
+                cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+                cell.paragraphs[0].paragraph_format.space_after = Pt(0)
+            _set_docx_font(cells[0].paragraphs[0].add_run(number), size=8.5, color=MUTED, font=HEAD_FONT)
+            _append_equation(cells[1].paragraphs[0], latex_to_omml(formula.get("latex")), formula.get("latex"))
+            _set_docx_font(cells[2].paragraphs[0].add_run(meaning), size=9.2)
+        doc.add_paragraph().paragraph_format.space_after = Pt(1)
+    if lines:
+        _add_docx_table(doc, [T("Concept and Formula")], [[item] for item in lines], [6.7])
 
 
 def _render_teaching_assessment_docx(doc: Document, result: dict) -> None:
@@ -1065,6 +1490,27 @@ def _pdf_page(canvas, doc):
 
 
 def _create_pdf(result: dict, path: Path, *, author: str = "") -> Path:
+    """The teacher's guide PDF: book layout printed by the browser, or the built-in layout.
+
+    PDF_ENGINE=auto (default) uses Chrome/Edge/Chromium when one is installed and falls back to
+    the built-in layout if it is missing or fails; "browser" and "reportlab" force one engine.
+    """
+    engine = (getattr(settings, "pdf_engine", "auto") or "auto").strip().lower()
+    if engine != "reportlab":
+        from app.artifacts.browser_pdf import BrowserPdfError, browser_available
+        from app.artifacts.guide_html import create_guide_pdf
+
+        if engine == "browser" or browser_available():
+            try:
+                return create_guide_pdf(result, path, author=author)
+            except (BrowserPdfError, OSError, ValueError) as exc:
+                if engine == "browser":
+                    raise
+                logging.getLogger(__name__).warning("Browser PDF failed, using built-in layout: %s", exc)
+    return _create_pdf_reportlab(result, path, author=author)
+
+
+def _create_pdf_reportlab(result: dict, path: Path, *, author: str = "") -> Path:
     title = _plain_text(result.get("title"), T("Untitled"))
     styles = _pdf_styles()
     story = [
@@ -1187,12 +1633,28 @@ def _render_teaching_pdf(story: list, result: dict, styles) -> None:
     _render_quality_notes_pdf(story, result, styles)
 
 
+def _pdf_figure(story: list, figure, number: int, styles) -> None:
+    """The figure centred at frame width with its caption kept on the same page."""
+    width, height = _figure_size(figure, 6.8, 7.4)
+    image = PdfImage(figure.png, width=width * inch, height=height * inch)
+    image.hAlign = "CENTER"
+    caption_style = ParagraphStyle("FigureCaption", parent=styles["small"], alignment=TA_CENTER, spaceBefore=4)
+    parts = [Spacer(1, 6), image, _pdf_paragraph(_figure_caption_text(figure, number), caption_style)]
+    if figure.credit:
+        credit_style = ParagraphStyle("FigureCredit", parent=caption_style, fontSize=6.6, leading=8, spaceBefore=1)
+        parts.append(_pdf_paragraph(figure.credit, credit_style))
+    parts.append(Spacer(1, 8))
+    story.append(KeepTogether(parts))
+
+
 def _render_teaching_section_pdf(story: list, content: Any, styles) -> None:
     if not isinstance(content, dict):
         _pdf_bullets(story, content, styles)
         return
     if content.get("explanation"):
         _pdf_callout(story, T("Explanation"), content.get("explanation"), styles)
+    if content.get("_figure"):
+        _pdf_figure(story, content["_figure"], content.get("_figure_number") or 1, styles)
     if content.get("key_points"):
         story.append(_pdf_paragraph(T("Key Points"), styles["h3"]))
         _pdf_bullets(story, content.get("key_points"), styles)

@@ -1,3 +1,4 @@
+import html
 import logging
 import threading
 from contextlib import asynccontextmanager
@@ -5,10 +6,12 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
-from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.account import router as account_router
 from app.api.classroom import router as classroom_router
+from app.api.models3d import router as models3d_router
 from app.api.routes import resume_interrupted_jobs, router, run_agent_job
 from app.core.config import settings
 from app.core.database import create_schema
@@ -35,9 +38,20 @@ async def lifespan(_: FastAPI):
     yield
 
 
+if settings.sentry_dsn:  # optional error reporting; pip install sentry-sdk
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(dsn=settings.sentry_dsn, environment=settings.environment, traces_sample_rate=0.0,
+                        send_default_pii=False)
+    except ImportError:
+        logging.getLogger(__name__).warning("SENTRY_DSN is set but sentry-sdk is not installed.")
+
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 app.include_router(router)
 app.include_router(classroom_router)
+app.include_router(models3d_router)
+app.include_router(account_router)
 static_dir = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
@@ -76,6 +90,25 @@ def health():
 @app.get("/")
 def index():
     return spa_response()
+
+
+@app.get("/privacy")
+def privacy_notice():
+    """The privacy notice, filled with the organisation's details from the settings."""
+    from fastapi.responses import HTMLResponse
+
+    page = (static_dir / "privacy.html").read_text(encoding="utf-8")
+    values = {
+        "{{VERSION}}": settings.privacy_notice_version,
+        "{{COMPANY}}": settings.company_name or "[Company name]",
+        "{{CONTACT}}": settings.privacy_contact_email or "[privacy contact email]",
+        "{{HOSTING}}": "Amazon Web Services" if settings.storage_provider.lower() == "s3" else "[hosting provider]",
+        "{{BACKUP_DAYS}}": "[30]",
+        "{{LOG_DAYS}}": "[365]",
+    }
+    for key, value in values.items():
+        page = page.replace(key, html.escape(value))
+    return HTMLResponse(page)
 
 
 @app.get("/login")

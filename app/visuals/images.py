@@ -1,0 +1,255 @@
+"""Pictures for figures: real photos from Wikimedia Commons, and illustrations from Gemini.
+
+Real things (an organ, a monument, a machine, a landform) are shown with a real photo or drawing
+from Wikimedia Commons. Only openly licensed files are used (public domain, CC0, CC BY, CC BY-SA),
+and every one carries a credit line with the author and licence, as those licences require.
+Non-commercial (NC) and no-derivatives (ND) files are never used.
+
+Before a photo is used, an AI check looks at it and confirms it really shows what the lesson
+needs, so a search for "heart" never puts a Valentine's card in an anatomy guide. The same check
+finds where named parts are, for the numbered markers on a labelled photo.
+
+Scenes and situations (a market, a courtroom) are drawn as illustrations by the Gemini image
+model, with no text in them; labels are added by code.
+
+Every step can fail without stopping a lesson: no photo means the section keeps its diagram.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import logging
+import re
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+ALLOWED_LICENCES = re.compile(r"^(?:public domain|pd\b|cc0|cc[- ]by(?:[- ]sa)?(?:[- ]\d(?:\.\d)?)?(?:[- ]\w+)?$)",
+                              re.IGNORECASE)
+BLOCKED_LICENCES = re.compile(r"\b(?:nc|nd|non-?commercial|no ?deriv|fair use|copyrighted)\b", re.IGNORECASE)
+
+
+@dataclass
+class Picture:
+    path: Path
+    credit: str  # "Photo: Jane Doe, CC BY-SA 4.0, via Wikimedia Commons"
+    source_url: str
+    title: str
+
+
+class PictureUnavailable(RuntimeError):
+    pass
+
+
+def _user_agent() -> str:
+    # Wikimedia asks every client to identify itself with a way to reach its operator.
+    contact = settings.wikimedia_contact or settings.research_contact_email or "no-contact-configured"
+    return f"ProfessorAI/1.0 (educational lesson figures; {contact})"
+
+
+def _get_json(url: str) -> dict:
+    request = urllib.request.Request(url, headers={"User-Agent": _user_agent()})
+    with urllib.request.urlopen(request, timeout=settings.figure_image_timeout_seconds) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _get_bytes(url: str, limit: int = 12 * 1024 * 1024) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": _user_agent()})
+    with urllib.request.urlopen(request, timeout=settings.figure_image_timeout_seconds) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise PictureUnavailable("image too large")
+    return data
+
+
+def _plain(value: str) -> str:
+    text = re.sub(r"<[^>]+>", " ", html.unescape(str(value or "")))
+    return " ".join(text.split())
+
+
+def licence_ok(short_name: str) -> bool:
+    name = _plain(short_name)
+    if not name or BLOCKED_LICENCES.search(name):
+        return False
+    return bool(ALLOWED_LICENCES.match(name))
+
+
+def search_commons(query: str, *, limit: int = 8) -> list[dict]:
+    """Openly licensed photos and drawings on Commons matching the query, best first."""
+    params = {
+        "action": "query",
+        "format": "json",
+        "generator": "search",
+        "gsrsearch": f"{query} filetype:bitmap",
+        "gsrnamespace": "6",
+        "gsrlimit": str(limit * 2),
+        "prop": "imageinfo",
+        "iiprop": "url|extmetadata|size|mime",
+        "iiurlwidth": "1600",
+    }
+    data = _get_json(f"{COMMONS_API}?{urllib.parse.urlencode(params)}")
+    pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
+    found = []
+    for page in pages:
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata") or {}
+        licence = _plain((meta.get("LicenseShortName") or {}).get("value", ""))
+        if not licence_ok(licence):
+            continue
+        if info.get("mime") not in {"image/jpeg", "image/png", "image/webp"}:
+            continue
+        if min(info.get("width") or 0, info.get("height") or 0) < 400:
+            continue
+        artist = _plain((meta.get("Artist") or {}).get("value", "")) or "Unknown author"
+        found.append({
+            "title": page.get("title", "").removeprefix("File:"),
+            "url": info.get("thumburl") or info.get("url"),
+            "page": info.get("descriptionurl") or "",
+            "credit": f"Image: {artist[:80]}, {licence}, via Wikimedia Commons",
+        })
+        if len(found) >= limit:
+            break
+    return found
+
+
+def _save_jpeg(data: bytes, path: Path) -> None:
+    from PIL import Image, ImageOps
+
+    with Image.open(BytesIO(data)) as picture:
+        picture = ImageOps.exif_transpose(picture)
+        if picture.mode != "RGB":
+            background = Image.new("RGB", picture.size, "white")
+            rgba = picture.convert("RGBA")
+            background.paste(rgba, mask=rgba.split()[-1])
+            picture = background
+        picture.thumbnail((1600, 1600))
+        picture.save(path, format="JPEG", quality=88)
+
+
+def find_photo(query: str, *, topic: str, need: str, work: Path) -> Picture:
+    """The first openly licensed Commons picture that the AI check confirms shows `need`."""
+    if not settings.figure_photos_enabled:
+        raise PictureUnavailable("photos are turned off")
+    cache = settings.data_dir / "image_cache" / hashlib.sha256(query.lower().encode()).hexdigest()[:24]
+    cache.mkdir(parents=True, exist_ok=True)
+    try:
+        candidates = search_commons(query)
+    except Exception as exc:
+        raise PictureUnavailable(f"search failed: {exc}") from exc
+    for candidate in candidates[: settings.figure_photo_candidates]:
+        # Keyed by the file's address so a cached picture always matches its credit line.
+        path = cache / f"{hashlib.sha256(str(candidate['url']).encode()).hexdigest()[:20]}.jpg"
+        try:
+            if not path.exists():
+                _save_jpeg(_get_bytes(candidate["url"]), path)
+            if not suitable(path, need=need, topic=topic):
+                continue
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Photo candidate skipped (%s): %s", candidate["title"], exc)
+            continue
+        target = work / "photo.jpg"
+        target.write_bytes(path.read_bytes())
+        return Picture(target, candidate["credit"], candidate["page"], candidate["title"])
+    raise PictureUnavailable("no suitable openly licensed picture found")
+
+
+# ---------------------------------------------------------------------------
+# AI checks: is this the right picture, and where are its parts?
+# ---------------------------------------------------------------------------
+
+
+def _jpeg_bytes(path: Path) -> bytes:
+    from app.agents.grading import answer_image
+
+    return answer_image(path.read_bytes())
+
+
+def suitable(path: Path, *, need: str, topic: str) -> bool:
+    from app.agents.structured import BOOLEAN, STRING, is_mock, strict_object, structured_call
+
+    if is_mock() or not settings.figure_verify_photos:
+        return True
+    answer, _ = structured_call(
+        name="picture_check",
+        schema=strict_object({"suitable": BOOLEAN, "reason": STRING}),
+        instructions=(
+            "You choose pictures for a university or school textbook. Say whether this picture "
+            "clearly and accurately shows what is needed, is appropriate for students, has no "
+            "watermark or large text over it, and is not a cartoon, meme or advertisement."
+        ),
+        task={"needed": need, "lesson_topic": topic},
+        images=[_jpeg_bytes(path)],
+        max_output_tokens=800,
+        reasoning_effort="low",
+    )
+    return bool(answer.get("suitable"))
+
+
+def locate_parts(path: Path, names: list[str]) -> list[tuple[float, float] | None]:
+    """Where each named part is in the picture, as fractions of width and height (or None)."""
+    from app.agents.structured import (
+        BOOLEAN,
+        NUMBER,
+        STRING,
+        array_of,
+        is_mock,
+        strict_object,
+        structured_call,
+    )
+
+    if not names:
+        return []
+    if is_mock():
+        return [(0.3 + 0.4 * i / max(len(names) - 1, 1), 0.5) for i in range(len(names))]
+    answer, _ = structured_call(
+        name="part_locations",
+        schema=strict_object({
+            "parts": array_of(strict_object({"name": STRING, "visible": BOOLEAN, "x": NUMBER, "y": NUMBER}))
+        }),
+        instructions=(
+            "For each named part, say whether it is visible in the picture and give the point at its "
+            "centre, as x and y from 0 (left/top) to 1000 (right/bottom). Mark a part not visible "
+            "rather than guessing."
+        ),
+        task={"parts": names},
+        images=[_jpeg_bytes(path)],
+        max_output_tokens=2000,
+        reasoning_effort="low",
+    )
+    found = {p.get("name", "").strip().lower(): p for p in answer.get("parts") or []}
+    points: list[tuple[float, float] | None] = []
+    for name in names:
+        part = found.get(name.strip().lower())
+        if not part or not part.get("visible"):
+            points.append(None)
+            continue
+        x, y = float(part.get("x", -1)), float(part.get("y", -1))
+        points.append((x / 1000, y / 1000) if 0 <= x <= 1000 and 0 <= y <= 1000 else None)
+    return points
+
+
+# ---------------------------------------------------------------------------
+# Illustrations (Gemini)
+# ---------------------------------------------------------------------------
+
+
+def make_illustration(description: str, *, topic: str, work: Path) -> Picture:
+    from app.artifacts import illustrations
+
+    if not settings.figure_illustrations_enabled or not illustrations.illustrations_available():
+        raise PictureUnavailable("illustrations are not available")
+    path = work / "illustration.png"
+    try:
+        illustrations.generate_image(illustrations.build_prompt(description, topic), path)
+    except Exception as exc:
+        raise PictureUnavailable(f"illustration failed: {exc}") from exc
+    return Picture(path, "", "", description)

@@ -48,6 +48,23 @@ class StorageService:
         shutil.copy2(source, destination)
         return str(destination.resolve())
 
+    def delete(self, uri: str) -> None:
+        """Remove a stored file (used when a user deletes something or their account)."""
+        if not uri or uri == "pending":
+            return
+        if uri.startswith("s3://"):
+            bucket, key = uri[5:].split("/", 1)
+            import boto3
+
+            boto3.client("s3", region_name=settings.aws_region).delete_object(Bucket=bucket, Key=key)
+            return
+        path = Path(uri)
+        try:
+            if path.resolve().is_relative_to(settings.data_dir.resolve()):
+                path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
     def materialize(self, uri: str) -> Path:
         if not uri.startswith("s3://"):
             return Path(uri)

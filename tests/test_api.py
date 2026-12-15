@@ -271,7 +271,8 @@ def test_optional_teaching_video_is_downloadable(monkeypatch) -> None:
     assert job["warning"] is None
     assert observed == {
         "status": "documents_ready",
-        "artifact_types": {"json", "docx", "pdf", "pptx"},
+        # Lesson figures are stored too (shown in the preview, not listed as downloads).
+        "artifact_types": {"json", "docx", "pdf", "pptx", "figure"},
         "duration_range": (6, 9),
     }
     assert {artifact["type"] for artifact in job["artifacts"]} == {

@@ -21,7 +21,7 @@ from typing import Any
 
 from app.agents.plain_language import polish_text
 from app.agents.relevance import storyboard_relevance_issues
-from app.artifacts import animations, cinematic, illustrations
+from app.artifacts import animations, cinematic, illustrations, presenter
 from app.artifacts import captions as caption_tools
 from app.core import labels, languages
 from app.core.config import settings
@@ -44,6 +44,7 @@ VISUAL_TYPES = (
     "timeline",
     "cycle",
     "illustration",
+    "figure",
     "animation",
     "worked_example",
     "formula",
@@ -89,6 +90,7 @@ VIDEO_PLAN_SCHEMA = {
                     "illustration": {"type": "string"},
                     "animation": {"type": "string"},
                     "cinematic": {"type": "string"},
+                    "figure_number": {"type": "integer", "minimum": 0},
                     "narration": {"type": "string"},
                 },
                 "required": [
@@ -102,6 +104,7 @@ VIDEO_PLAN_SCHEMA = {
                     "illustration",
                     "animation",
                     "cinematic",
+                    "figure_number",
                 ],
                 "additionalProperties": False,
             },
@@ -167,11 +170,17 @@ def _create_teaching_video(
         min_minutes=min_minutes,
         max_minutes=max_minutes,
     )
+    if (settings.video_style or "sketch").strip().lower() == "sketch":
+        # Hand-drawn explainer: sketched scenes on grid paper with one narrator.
+        from app.artifacts.sketch_video import create_sketch_video
+
+        return create_sketch_video(result, path, min_minutes=minimum_minutes, max_minutes=maximum_minutes)
 
     scenes = generate_teaching_video_plan(
         result,
         min_minutes=minimum_minutes,
         max_minutes=maximum_minutes,
+        figures=lesson_figures(path.parent),
     )
     if not scenes:
         raise RuntimeError("The teaching package does not contain enough content for a video.")
@@ -244,6 +253,9 @@ def _create_teaching_video(
                 prepared, scene_stages, scene_durations, workspace, tempo=tempo, ffmpeg=ffmpeg
             )
             _attach_motion_clips(pending_motion, prepared, end_frames, workspace, ffmpeg=ffmpeg)
+            faces = presenter.presenter_images(workspace / "presenter") if settings.video_presenter else None
+            notice = presenter.label_image(workspace / "notice.png", T("Narrated with an AI voice"))
+            credit = presenter.label_image(workspace / "credit.png", T("Made with Professor AI"))
             segments: list[Path] = []
             previous_frame: Path | None = None
             subtitle_entries: list[tuple[float, float, str]] = []
@@ -277,6 +289,10 @@ def _create_teaching_video(
                     clip_box=placement[0],
                     clip_radius=placement[1],
                     clip_max_stretch=placement[2],
+                    overlays=_scene_overlays(
+                        faces, audio, tempo=tempo, duration=duration, index=index,
+                        total=len(prepared), notice=notice, credit=credit,
+                    ),
                 )
                 segments.append(segment)
                 previous_frame = end_frames.get(index - 1, frame)
@@ -437,7 +453,7 @@ def _resolve_video_duration_range(
 
 
 def generate_teaching_video_plan(
-    result: dict, *, min_minutes: int = 4, max_minutes: int = 15
+    result: dict, *, min_minutes: int = 4, max_minutes: int = 15, figures: list[dict] | None = None
 ) -> list[VideoScene]:
     """Create a complete, schema-constrained lecture script from validated teaching content."""
     if not settings.openai_api_key:
@@ -472,6 +488,10 @@ def generate_teaching_video_plan(
             "motion_clips_available": cinematic.cinematic_available()
             and illustrations.illustrations_available(),
             "maximum_motion_clips": max(0, settings.video_max_cinematic_clips),
+            "lesson_figures": [
+                {key: figure.get(key) for key in ("number", "part", "kind", "caption")}
+                for figure in figures or []
+            ],
         },
     }
     last_issues: list[str] = []
@@ -499,7 +519,7 @@ def generate_teaching_video_plan(
             minimum_words=minimum_words,
             maximum_words=maximum_words,
             teaching_package=audience_package,
-        )
+        ) + _figure_issues(plan, figures)
         if not last_issues:
             if settings.video_script_review_enabled:
                 plan = _review_video_plan(
@@ -510,13 +530,50 @@ def generate_teaching_video_plan(
                     maximum_words=maximum_words,
                     teaching_package=audience_package,
                 )
-            return _plan_to_scenes(plan)
+            return _plan_to_scenes(plan, figures)
     raise RuntimeError("The teaching-video script failed quality checks: " + " ".join(last_issues))
 
 
-def _plan_to_scenes(plan: dict) -> list[VideoScene]:
+def _figure_issues(plan: Any, figures: list[dict] | None) -> list[str]:
+    """A figure scene must name one of the lesson's figures."""
+    if not isinstance(plan, dict) or not isinstance(plan.get("scenes"), list):
+        return []
+    numbers = {figure.get("number") for figure in figures or []}
+    issues = []
+    for index, scene in enumerate(plan["scenes"], start=1):
+        if isinstance(scene, dict) and scene.get("visual_type") == "figure" and scene.get("figure_number") not in numbers:
+            issues.append(f"Scene {index} uses the figure type but figure_number is not one of lesson_figures.")
+    return issues
+
+
+def lesson_figures(folder: Path) -> list[dict]:
+    """The guide's figures (number, part, caption, picture) for the video planner."""
+    from app.artifacts.generator import figure_manifest
+
+    figures = []
+    for entry in figure_manifest(folder):
+        png = folder / "figures" / str(entry.get("filename") or "")
+        if png.is_file():
+            figures.append({
+                "number": entry.get("number"),
+                "part": entry.get("section"),
+                "kind": entry.get("kind"),
+                "caption": entry.get("caption"),
+                "png": str(png),
+            })
+    return figures
+
+
+def _plan_to_scenes(plan: dict, figures: list[dict] | None = None) -> list[VideoScene]:
     def clean(value: Any, fallback: str = "") -> str:
         return polish_text(_text(value, fallback))
+
+    pictures = {figure.get("number"): figure.get("png") for figure in figures or []}
+
+    def figure_path(scene: dict) -> str:
+        if scene.get("visual_type") != "figure":
+            return ""
+        return str(pictures.get(scene.get("figure_number")) or "")
 
     return [
         VideoScene(
@@ -532,6 +589,7 @@ def _plan_to_scenes(plan: dict) -> list[VideoScene]:
             illustration=_text(scene.get("illustration")),
             animation=_text(scene.get("animation")),
             cinematic=_text(scene.get("cinematic")),
+            image_path=figure_path(scene),
         )
         for scene in plan["scenes"]
     ]
@@ -735,9 +793,9 @@ Check every scene and fix what fails:
 
 Keep these unchanged: the language of every on-screen and spoken field (video_requirements.language),
 the facts (use only the supplied teaching package, add nothing new), the
-number of scenes, each scene's visual_type, the first scene's single short sentence saying the
-voice is AI-generated, and a total narration length inside the requested word range. Do not
-mention the review, AI or how the video was made anywhere else.
+number of scenes, each scene's visual_type and figure_number, and a total narration length
+inside the requested word range. Do not mention the review, AI, the voice or how the video was
+made.
 """
 
 
@@ -831,10 +889,22 @@ filler, slogans, repeated sentences, or classroom-management instructions as a s
 teaching. Speak mathematical notation in an understandable way. Respect the requested narration
 word range because it controls the final duration. Use the supplied suggested_scene_count as the
 target storyboard length and normally keep each scene between 25 and 180 narration words so short
-and long user-selected videos both progress through visible scene changes. The speech provider's
-terms require telling listeners that the voice is synthetic, so the first scene's narration must
-include one short, natural sentence saying the voice is AI-generated, in the video language.
-Mention it only once, and do not otherwise refer to AI or to how the video was made.
+and long user-selected videos both progress through visible scene changes. Never refer to AI,
+to the voice, or to how the video was made: the video itself shows a short on-screen notice
+about the synthetic voice, so the narration does not need one.
+
+Opening: the first scene is a simple, warm introduction a good teacher would give. In two or
+three short sentences, say what the viewer will understand by the end and why it is worth
+knowing, then move into the hook. Never start with "Welcome to this video", a greeting to
+"everyone", or a description of the video itself. Then explain progressively: each scene adds
+one idea on top of the last, from the familiar to the new.
+
+Lesson figures: video_requirements.lesson_figures lists the figures already drawn for the
+teacher's guide (number, part and caption: diagrams, charts, graphs, labelled photos, equations).
+When one of them is the clearest way to show a scene's idea, use the figure visual type and set
+figure_number to its number; the picture fills the scene while the narration walks through it,
+so describe what the viewer sees on it in the order they should look. Use each figure at most
+once. For every other scene set figure_number to 0.
 """
 
 
@@ -908,7 +978,7 @@ def _video_plan_issues(
 TEXT_HEAVY_TYPES = {"key_points", "case_study"}
 VISUAL_EXPLAINING_TYPES = {
     "concept_map", "comparison", "process", "timeline", "cycle", "illustration", "animation",
-    "formula", "worked_example",
+    "formula", "worked_example", "figure",
 }
 
 
@@ -1056,8 +1126,7 @@ def build_teaching_video_scenes(result: dict, *, max_minutes: int = 15) -> list[
                 if value
             ),
             narration=(
-                f"Welcome. In this short lesson you will learn about {title}. {purpose} "
-                "The voice you hear is AI-generated."
+                f"In this short lesson you will learn about {title}. {purpose}"
             ),
         )
     ]
@@ -1305,6 +1374,8 @@ def _render_scene_frame(
         _draw_scene_title(draw, scene)  # the animation clip fills the space below the title
     elif scene.image_path and scene.visual_type == "illustration":
         _draw_illustration_scene(image, draw, scene, limit=reveal)
+    elif scene.image_path and scene.visual_type == "figure":
+        _draw_figure_scene(image, draw, scene, limit=reveal)
     elif scene.image_path and scene.visual_type == "title":
         illustrations.paste_cover(image, scene.image_path, ILLUSTRATION_TITLE_BOX)
         _draw_title_visual(draw, scene, limit=reveal, right=ILLUSTRATION_TITLE_BOX[0] - 34)
@@ -1312,8 +1383,8 @@ def _render_scene_frame(
         _visual_drawer(scene)(draw, scene, limit=reveal)
     if show_takeaway:
         _draw_takeaway(draw, scene.takeaway or _summary_from_narration(scene.narration))
-    progress_width = int(1110 * index / max(1, total))
-    draw.rounded_rectangle((84, 638, 1194, 644), radius=3, fill="#DDE5F0")
+    progress_width = int(966 * index / max(1, total))
+    draw.rounded_rectangle((84, 638, 1050, 644), radius=3, fill="#DDE5F0")
     draw.rounded_rectangle((84, 638, 84 + progress_width, 644), radius=3, fill=accent)
     image.save(path, format="PNG")
 
@@ -1330,6 +1401,7 @@ def _visual_drawer(scene: VideoScene):
         "case_study": _draw_example_visual,
         "formula": _draw_formula_visual,
         "illustration": _draw_illustration_fallback,  # used when no image could be generated
+        "figure": _draw_illustration_fallback,  # used when the figure file is missing
         "animation": _draw_illustration_fallback,  # used when no animation could be rendered
     }.get(scene.visual_type, _draw_key_points_visual)
 
@@ -1363,6 +1435,8 @@ def reveal_count(scene: VideoScene) -> int:
     if kind == "illustration":
         points = len(_illustration_points(scene))
         return 1 + points if scene.image_path else points
+    if kind == "figure":
+        return 1 if scene.image_path else len(_illustration_points(scene))
     return len(elements[:5])
 
 
@@ -1416,6 +1490,33 @@ def _draw_illustration_scene(image, draw, scene: VideoScene, *, limit: int | Non
             draw, item, (772, y + 6, 1188, y + 110), size=21, color="#253247", bold=True,
             max_lines=3,
         ) + 22
+
+
+def _draw_figure_scene(image, draw, scene: VideoScene, *, limit: int | None = None) -> None:
+    """A lesson figure from the teacher's guide, shown whole (never cropped) under the title."""
+    from PIL import Image
+
+    title_bottom = _draw_scene_title(draw, scene)
+    if not _shown(0, limit):
+        return
+    # The presenter's badge holds the bottom-right corner, so the picture uses whichever is larger:
+    # the full width above the badge, or the full height beside it.
+    try:
+        with Image.open(scene.image_path) as source:
+            source = source.convert("RGB")
+            options = []
+            for box in ((84, title_bottom + 14, 1196, 496), (84, title_bottom + 14, 1046, 554)):
+                candidate = source.copy()
+                candidate.thumbnail((box[2] - box[0], box[3] - box[1]), Image.Resampling.LANCZOS)
+                options.append((candidate.width * candidate.height, box, candidate))
+    except (OSError, ValueError):
+        return
+    _, box, picture = max(options, key=lambda option: option[0])
+    x = box[0] + (box[2] - box[0] - picture.width) // 2
+    y = box[1] + (box[3] - box[1] - picture.height) // 2
+    draw.rounded_rectangle((x - 10, y - 10, x + picture.width + 10, y + picture.height + 10), radius=16,
+                           fill="#FFFFFF", outline="#DDE5F0")
+    image.paste(picture, (x, y))
 
 
 def render_scene_stages(
@@ -2004,10 +2105,11 @@ def _draw_takeaway(draw, takeaway: str) -> None:
     text = _text(takeaway)
     if not text:
         return
-    draw.rounded_rectangle((84, 568, 1194, 624), radius=16, fill="#10233F")
+    # The banner stops short of the right edge, where the presenter's badge sits.
+    draw.rounded_rectangle((84, 568, 1050, 624), radius=16, fill="#10233F")
     draw.text((104, 586), T("KEY IDEA"), font=_font(14, bold=True), fill="#78A9FF")
     _draw_wrapped(
-        draw, text, (205, 581, 1168, 616), size=17, color="#FFFFFF", bold=True, max_lines=1
+        draw, text, (205, 581, 1030, 616), size=17, color="#FFFFFF", bold=True, max_lines=1
     )
 
 
@@ -2043,6 +2145,7 @@ _REVEAL_TRANSITIONS = {
     "formula": "wipedown",
     "recap": "wipedown",
     "illustration": "circleopen",
+    "figure": "circleopen",
 }
 
 
@@ -2129,6 +2232,8 @@ def _render_segment(
     clip_box: tuple[int, int, int, int] | None = None,
     clip_radius: int = 0,
     clip_max_stretch: float = 1.0,
+    overlays: list[tuple[Path, int, int, str]] | None = None,
+    entry_transition: str | None = None,
 ) -> None:
     """Encode one scene: animated entry, step-by-step diagram build-up, captions, narration.
 
@@ -2183,7 +2288,7 @@ def _render_segment(
     reveal = _REVEAL_TRANSITIONS.get(visual_type, "fade")
     for position, (offset, length) in enumerate(transitions, start=1):
         if intro and position == 1:
-            effect = SCENE_TRANSITIONS[(scene_index - 2) % len(SCENE_TRANSITIONS)]
+            effect = entry_transition or SCENE_TRANSITIONS[(scene_index - 2) % len(SCENE_TRANSITIONS)]
         elif position == len(transitions):
             effect = "fade"  # the takeaway banner fades in
         else:
@@ -2226,6 +2331,17 @@ def _render_segment(
     if settings.video_camera_motion and duration > 2.0:
         chains.append(f"[{current}]{_camera_motion(scene_index, duration)}[moving]")
         current = "moving"
+    # The presenter and the small notices stay still while the camera drifts.
+    overlay_items = list(overlays or [])
+    first_overlay = (
+        len(images) + len(caption_items) + (1 if clip_stream is not None else 0)
+        + (1 if mask_stream is not None else 0) + 1
+    )
+    for position, (_, x_pos, y_pos, enable) in enumerate(overlay_items):
+        label = f"o{position}"
+        timed = "" if enable == "1" else f":enable='{enable}'"
+        chains.append(f"[{current}][{first_overlay + position}:v]overlay={x_pos}:{y_pos}{timed}[{label}]")
+        current = label
     # Captions sit in the strip below the lesson card, each visible only while it is spoken.
     for position, (start, end, _) in enumerate(caption_items):
         stream = len(images) + position
@@ -2253,6 +2369,8 @@ def _render_segment(
     chains.append(
         f"[{audio_index}:a]atempo={tempo:.4f},apad=pad_dur={audio_padding:.3f}[audio]"
     )
+    for picture, _, _, _ in overlay_items:  # after the narration input, as counted above
+        arguments += ["-loop", "1", "-framerate", "30", "-t", f"{duration + 0.2:.3f}", "-i", str(picture)]
     _run_ffmpeg(
         ffmpeg,
         *arguments,
@@ -2282,6 +2400,35 @@ def _render_segment(
         "128k",
         str(output),
     )
+
+
+def _scene_overlays(
+    faces, audio: Path, *, tempo: float, duration: float, index: int, total: int,
+    notice: Path, credit: Path,
+) -> list[tuple[Path, int, int, str]]:
+    """Presenter badge (talking while the narration is heard, blinking now and then), the
+    on-screen AI-voice notice in the first scene and the end credit in the last."""
+    items: list[tuple[Path, int, int, str]] = []
+    if faces is not None:
+        x, y = presenter.BADGE_POSITION
+        speaking = presenter.enable_expression(presenter.speech_intervals(audio, tempo=tempo))
+        items += [
+            (faces.closed, x, y, "1"),
+            (faces.open, x, y, speaking),
+            (faces.blink, x, y, f"lt(mod(t+{(index * 1.7) % 4:.2f},4.3),0.14)"),
+        ]
+    if index == 1:
+        items.append((notice, 1226 - _png_width(notice), 8, f"between(t,0.4,{min(duration, 9.0):.2f})"))
+    if index == total:
+        items.append((credit, 1226 - _png_width(credit), 8, f"gte(t,{max(0.0, duration - 4.5):.2f})"))
+    return items
+
+
+def _png_width(path: Path) -> int:
+    from PIL import Image
+
+    with Image.open(path) as image:
+        return image.width
 
 
 def _rounded_mask(box: tuple[int, int, int, int], radius: int, path: Path) -> Path:
@@ -2357,6 +2504,12 @@ def _concatenate_segments(
         "128k",
         "-movflags",
         "+faststart",
+        # A machine-readable label: the narration voice and the visuals were made with software.
+        "-metadata",
+        "comment=AI-generated lesson video: synthetic narration voice and generated visuals "
+        "(Made with Professor AI).",
+        "-metadata",
+        "description=AI-generated content. Narration uses a synthetic voice.",
         str(output),
     )
 

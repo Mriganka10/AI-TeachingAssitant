@@ -18,6 +18,10 @@ from typing import Any
 # Fields whose exact wording must be preserved.
 _PROTECTED_KEYS = {
     "id",
+    "latex",  # equations: word swaps and dash rules would break the mathematics
+    "smiles",
+    "expression",
+    "kind",
     "url",
     "year",
     "source_type",
@@ -74,6 +78,24 @@ STOCK_PHRASES = (
     "seamless",
     "game-changer",
     "navigate the complexities",
+    # Phrases that make lesson text read as machine-written. Domain words such as
+    # "leverage" (finance) or "robust" (statistics) are deliberately not listed.
+    "ever-evolving",
+    "ever-changing world",
+    "fascinating world",
+    "vital role",
+    "a myriad of",
+    "embark on",
+    "let's explore",
+    "let us explore",
+    "journey through",
+    "intricate interplay",
+    "multifaceted",
+    "plays a key role in shaping",
+    "in summary, ",
+    "a deep dive",
+    "elevate your",
+    "unravel",
 )
 
 # Filler openers removed from the start of a sentence; the next word is re-capitalised.

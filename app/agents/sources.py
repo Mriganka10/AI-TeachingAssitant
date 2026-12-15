@@ -278,3 +278,109 @@ def in_text_author_year(source: Source) -> str:
     else:
         names = source.first_surname
     return f"{names}, {source.year}"
+
+
+# ---------------------------------------------------------------------------
+# More reference styles (new references follow the style the author picks)
+# ---------------------------------------------------------------------------
+
+NUMERIC_FORMATS = ("ieee", "vancouver")
+AUTHOR_YEAR_FORMATS = ("apa", "harvard", "chicago")
+
+
+def _given_initials(name: str, *, dots: bool) -> tuple[str, str]:
+    parts = name.replace(",", " ").split()
+    if not parts:
+        return "", ""
+    letters = [part[0] for part in parts[:-1] if part[0].isalpha()]
+    return ("".join(f"{letter}." for letter in letters) if dots else "".join(letters)), parts[-1]
+
+
+def format_vancouver(source: Source) -> str:
+    """Medicine and life sciences (ICMJE): Surname AB, ... Title. Journal. Year;Vol(Issue):pages."""
+    names = [f"{family} {initials}".strip() for initials, family in
+             (_given_initials(a, dots=False) for a in source.authors[:6])]
+    authors = ", ".join(names) + (", et al." if len(source.authors) > 6 else ".") if names else ""
+    if source.arxiv_id:
+        return f"{authors} {source.title}. arXiv:{source.arxiv_id} [Preprint]. {source.year}.".strip()
+    issue = f"({source.issue})" if source.issue else ""
+    volume = f";{source.volume}{issue}" if source.volume else ""
+    pages = f":{source.pages}" if source.pages else ""
+    tail = f" doi:{source.doi}" if source.doi else ""
+    title, venue = source.title.rstrip(". "), source.venue.rstrip(". ")
+    return f"{authors} {title}. {venue}. {source.year}{volume}{pages}.{tail}".strip()
+
+
+def format_harvard(source: Source) -> str:
+    """Harvard: Surname, A.B. and Surname, C. (Year) 'Title', Journal, Vol(Issue), pp. pages."""
+    names = [f"{family}, {initials}".strip(", ") for initials, family in
+             (_given_initials(a, dots=True) for a in source.authors[:20])]
+    if len(names) > 3:
+        authors = f"{names[0]} et al."
+    elif len(names) > 1:
+        authors = ", ".join(names[:-1]) + " and " + names[-1]
+    else:
+        authors = names[0] if names else source.venue
+    if source.arxiv_id:
+        return f"{authors} ({source.year}) '{source.title}', arXiv preprint arXiv:{source.arxiv_id}."
+    details = ", ".join(item for item in (
+        source.venue,
+        f"{source.volume}" + (f"({source.issue})" if source.issue else "") if source.volume else "",
+        f"pp. {source.pages}" if source.pages else "",
+    ) if item)
+    tail = f" doi:{source.doi}." if source.doi else ""
+    return f"{authors} ({source.year}) '{source.title}', {details}.{tail}".replace(", .", ".")
+
+
+def format_chicago(source: Source) -> str:
+    """Chicago author-date: Surname, Given, and Given Surname. Year. "Title." Journal Vol (Issue): pages."""
+    names = []
+    for index, author in enumerate(source.authors[:10]):
+        parts = author.split()
+        if index == 0 and len(parts) > 1:
+            names.append(f"{parts[-1]}, {' '.join(parts[:-1])}")
+        else:
+            names.append(author)
+    if len(source.authors) > 10:
+        authors = ", ".join(names[:7]) + ", et al."
+    elif len(names) > 1:
+        authors = ", ".join(names[:-1]) + ", and " + names[-1]
+    else:
+        authors = names[0] if names else source.venue
+    if source.arxiv_id:
+        return f"{authors}. {source.year}. “{source.title}.” arXiv:{source.arxiv_id}."
+    volume = f" {source.volume}" if source.volume else ""
+    issue = f" ({source.issue})" if source.issue else ""
+    pages = f": {source.pages}" if source.pages else ""
+    tail = f" https://doi.org/{source.doi}." if source.doi else ""
+    return f"{authors}. {source.year}. “{source.title}.” {source.venue}{volume}{issue}{pages}.{tail}"
+
+
+FORMATTERS = {
+    "ieee": format_ieee, "apa": format_apa, "vancouver": format_vancouver,
+    "harvard": format_harvard, "chicago": format_chicago,
+}
+
+
+def format_reference(source: Source, style: str) -> str:
+    return FORMATTERS.get(style, format_apa)(source)
+
+
+def source_from_record(key: str, record: dict) -> Source:
+    """A Source built from database metadata (app.agents.scholarly.Record.to_dict())."""
+    return Source(
+        key=key,
+        title=str(record.get("title") or ""),
+        authors=[str(a) for a in record.get("authors") or []],
+        year=str(record.get("year") or ""),
+        venue=str(record.get("venue") or ""),
+        volume=str(record.get("volume") or ""),
+        issue=str(record.get("issue") or ""),
+        pages=str(record.get("pages") or ""),
+        doi=str(record.get("doi") or ""),
+        arxiv_id=str(record.get("arxiv_id") or ""),
+        url=str(record.get("url") or ""),
+        key_points=[str(p) for p in record.get("key_points") or [] if str(p).strip()][:4],
+        relevance=str(record.get("relevance") or ""),
+    )
+

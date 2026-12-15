@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -76,12 +76,15 @@ TEACHING = Palette(
 
 
 def create_presentation(result: dict, path: Path, *, author: str = "") -> Path:
+    import tempfile
+
     deck = Presentation()
     deck.slide_width = Inches(SLIDE_WIDTH)
     deck.slide_height = Inches(SLIDE_HEIGHT)
-    _build_teaching_deck(DeckBuilder(deck, TEACHING), result)
-    _set_metadata(deck, result, author=author)
-    deck.save(path)
+    with tempfile.TemporaryDirectory(prefix="deck-", ignore_cleanup_errors=True) as work:
+        _build_teaching_deck(DeckBuilder(deck, TEACHING, Path(work)), result)
+        _set_metadata(deck, result, author=author)
+        deck.save(path)  # pictures are copied into the file before the folder is removed
     return path
 
 
@@ -199,10 +202,26 @@ def rgb(value: str) -> RGBColor:
 
 
 class DeckBuilder:
-    def __init__(self, deck, palette: Palette):
+    def __init__(self, deck, palette: Palette, work: Path | None = None):
         self.deck = deck
         self.palette = palette
         self.number = 0
+        self.work = work
+        self._formulas = 0
+
+    def formula_picture(self, latex: Any) -> Path | None:
+        """A formula drawn as a crisp picture (PowerPoint has no LaTeX), or None."""
+        if not self.work or not clean(latex):
+            return None
+        from app.visuals.equations import render_latex
+
+        self._formulas += 1
+        try:
+            image = render_latex(str(latex), self.work / f"slide-formula-{self._formulas}.png", size=40,
+                                 color="#" + self.palette.ink, display=True)
+        except Exception:  # noqa: BLE001 - shown as text instead
+            return None
+        return None if image.plain else image.png
 
     # -- slides -----------------------------------------------------------------------------
     def new_slide(self, *, dark: bool = False, transition: str = "fade") -> SlideCanvas:
@@ -393,6 +412,55 @@ class SlideCanvas:
         run.text = value
         _style_run(run, size=size, color=color, bold=bold, font=font)
         return shape
+
+    def picture(self, path: Any, x: float, y: float, w: float, h: float, *, align: str = "center",
+                dpi: float | None = None):
+        """A picture fitted inside the box without distortion.
+
+        With `dpi`, the picture keeps its natural size (so formulas share one type size) and only
+        shrinks when it would not fit."""
+        from PIL import Image
+
+        with Image.open(str(path)) as image:
+            ratio = image.width / max(1, image.height)
+            natural = (image.width / dpi, image.height / dpi) if dpi else None
+        pw, ph = (w, w / ratio) if w / ratio <= h else (h * ratio, h)
+        if natural and natural[0] <= pw:
+            pw, ph = natural
+        px = x if align == "left" else x + (w - pw) / 2
+        return self.slide.shapes.add_picture(str(path), Inches(px), Inches(y + (h - ph) / 2),
+                                             Inches(pw), Inches(ph))
+
+    def table(self, columns: list[str], rows: list[list[str]], x: float, y: float, w: float,
+              h: float, *, first_column_bold: bool = False):
+        """An editable PowerPoint table in the deck's style."""
+        p = self.palette
+        count = max(1, len(columns))
+        body_size = 16 if len(rows) <= 4 else (14 if len(rows) <= 6 else 12)
+        row_h = min(0.75, h / (len(rows) + 1))
+        frame = self.slide.shapes.add_table(len(rows) + 1, count, Inches(x), Inches(y), Inches(w),
+                                            Inches(row_h * (len(rows) + 1)))
+        table = frame.table
+        table.first_row = True
+        for column in range(count):
+            table.columns[column].width = Inches(w / count)
+        for r in range(len(rows) + 1):
+            for column in range(count):
+                cell = table.cell(r, column)
+                value = columns[column] if r == 0 else (rows[r - 1][column] if column < len(rows[r - 1]) else "")
+                cell.fill.solid()
+                cell.fill.fore_color.rgb = rgb(p.primary if r == 0 else (p.tint if r % 2 else "FFFFFF"))
+                cell.margin_left = cell.margin_right = Inches(0.12)
+                cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+                frame_text = cell.text_frame
+                frame_text.word_wrap = True
+                paragraph = frame_text.paragraphs[0]
+                run = paragraph.add_run()
+                run.text = clean(value)
+                _style_run(run, size=15 if r == 0 else body_size,
+                           color="FFFFFF" if r == 0 else p.ink,
+                           bold=r == 0 or (first_column_bold and column == 0))
+        return frame
 
     def line(self, x1, y1, x2, y2, *, color: str, width: float = 2.0, arrow: bool = False):
         connector = self.slide.shapes.add_connector(
@@ -1256,12 +1324,13 @@ def _build_teaching_deck(b: DeckBuilder, result: dict) -> None:
 
     # Roadmap
     if sections:
-        _process_slide(
-            b,
-            T("Our path through the topic"),
-            T("The plan"),
-            [{"label": clean(item.get("title")), "detail": ""} for item in sections],
-        )
+        c = b.content_slide(T("Our path through the topic"), T("The plan"))
+        c.diagram({"type": "process", "title": "", "nodes": [
+            {"label": clean(item.get("title")), "detail": ""} for item in sections]},
+            MARGIN, 1.9, SLIDE_WIDTH - 2 * MARGIN, 2.9)
+        _guide_says(c, T("Your guide"), T("We will take this one part at a time. Each part ends with a short example to try."),
+                    3.0, 4.75, tone=p.primary, width=6.5, beside=True)
+        c.finish()
 
     for index, section in enumerate(sections, start=1):
         _teaching_section(b, section, index, len(sections))
@@ -1326,87 +1395,333 @@ def _section_diagram(content: dict) -> dict | None:
     return None
 
 
+# ---------------------------------------------------------------------------
+# Lesson parts: a small planner picks a layout from what each part actually contains,
+# so consecutive parts do not repeat one template.
+# ---------------------------------------------------------------------------
+
+# One colour per part (from the figure theme), on the deck's shared dark and accent.
+_PART_HUES = (("1F8A84", "EAF4F2"), ("2C5A8C", "E7EEF7"), ("6B4C7F", "F0EAF4"), ("56702B", "EEF3E2"))
+_NATIVE_LISTS = {"process", "cycle", "timeline"}  # drawn as editable PowerPoint diagrams
+_NATIVE_TABLES = {"comparison", "table"}  # drawn as editable PowerPoint tables
+
+
+def _part_palette(base: Palette, index: int) -> Palette:
+    primary, tint = _PART_HUES[(index - 1) % len(_PART_HUES)]
+    return replace(base, primary=primary, tint=tint)
+
+
+def _lead(text: str, *, sentences_max: int = 2, words_max: int = 42) -> str:
+    """The opening of an explanation, short enough to read from the back of a room."""
+    chosen: list[str] = []
+    for sentence in languages.split_sentences(text):
+        if chosen and (len(chosen) >= sentences_max
+                       or languages.count_words(" ".join([*chosen, sentence])) > words_max):
+            break
+        chosen.append(sentence)
+    return " ".join(chosen) or text  # whole sentences only; the text box shrinks to fit
+
+
+def _figure_spec(content: dict) -> dict | None:
+    from app.visuals import clean_figure
+
+    try:
+        return clean_figure(content.get("figure")) if isinstance(content.get("figure"), dict) else None
+    except Exception:  # noqa: BLE001 - a bad figure only changes the layout
+        return None
+
+
+def _plan_idea_layout(content: dict) -> str:
+    spec = _figure_spec(content)
+    if spec and spec.get("kind") in _NATIVE_TABLES and spec.get("columns") and spec.get("rows"):
+        return "table"
+    if spec and spec.get("kind") in _NATIVE_LISTS and len(spec.get("items") or []) >= 2:
+        return "diagram"
+    if content.get("_figure") and spec and spec.get("kind") not in _NATIVE_LISTS:
+        return "figure"
+    if _section_diagram(content):
+        return "diagram"
+    return "statement"
+
+
 def _teaching_section(b: DeckBuilder, section: dict, index: int, total: int) -> None:
-    p = b.palette
+    base = b.palette
+    b.palette = _part_palette(base, index)
+    try:
+        _teaching_part(b, section, index, total)
+    finally:
+        b.palette = base
+
+
+def _teaching_part(b: DeckBuilder, section: dict, index: int, total: int) -> None:
     title = clean(section.get("title")) or fmt("Part {index}", index=index)
     content = section.get("content") if isinstance(section.get("content"), dict) else {}
     kicker = fmt("Part {index} of {total}", index=index, total=total)
-    explanation = clean(content.get("explanation"))
     key_points = [clean(item) for item in _as_list(content.get("key_points")) if clean(item)]
-    diagram = _section_diagram(content)
+    layout = _plan_idea_layout(content)
 
-    # Slide A: the idea, explained and pictured.
+    # Slide A: the idea, led by its picture, diagram, table or one strong statement.
     c = b.content_slide(title, kicker)
-    c.transition = "push" if index == 1 else "fade"
-    if diagram:
-        text_w = 4.7
-        if explanation:
-            body = c.text(explanation, MARGIN, 1.95, text_w, 4.8, size=19, minimum=14,
-                          spacing=1.15)
-            c.step(body)
-        c.diagram(diagram, MARGIN + text_w + 0.45, 1.85, SLIDE_WIDTH - 2 * MARGIN - text_w - 0.45,
-                  4.85)
-        points_on_slide_b = key_points
+    c.transition = "push" if index == 1 else ("wipe" if index % 2 else "fade")
+    lead = _lead(clean(content.get("explanation")))
+    points_left = key_points
+    if layout == "figure":
+        _idea_with_figure(c, content, lead, key_points, flip=index % 2 == 0)
+        points_left = []
+    elif layout == "table":
+        _idea_with_table(c, _figure_spec(content), lead, content.get("_figure"))
+    elif layout == "diagram":
+        _idea_with_diagram(c, content, lead)
     else:
-        if explanation:
-            card = c.card(MARGIN, 1.85, 5.9, 4.9, fill=p.tint)
-            body = c.text(explanation, MARGIN + 0.35, 2.15, 5.2, 4.3, size=19, minimum=14,
-                          spacing=1.15)
-            c.step(card, body)
-        heading = c.text(T("Key ideas"), 7.0, 1.9, 5.6, 0.45, size=19, bold=True, color=p.dark)
-        c.step(heading)
-        _icon_rows(c, "bulb", key_points, 7.0, 2.5, 5.7, 4.2, icon_fill=p.accent, max_items=4)
-        points_on_slide_b = []
+        _idea_statement(c, lead, key_points)
+        points_left = []
     c.finish()
 
-    # Slide B: see it in action.
+    # Slide B: the part's formulas, one at a time with what they mean.
+    formulas = [item for item in _as_list(content.get("formulas"))
+                if isinstance(item, dict) and clean(item.get("latex"))]
+    if formulas:
+        _formula_spotlight(b, title, kicker, formulas)
+
+    # Slide C: work it through (steps appear one by one), with the guide flagging the trap.
     worked = content.get("worked_example") or content.get("worked_examples")
-    example = _example_text(worked) or clean(content.get("concept_check"))
+    if isinstance(worked, list):
+        worked = next((item for item in worked if isinstance(item, dict)), worked[0] if worked else None)
     errors = [clean(item) for item in _as_list(content.get("common_errors")) if clean(item)]
-    if not (example or errors or points_on_slide_b):
-        return
+    check = clean(content.get("concept_check"))
+    if isinstance(worked, dict) and clean(worked.get("problem")):
+        _worked_slide(b, title, kicker, worked, errors, points_left)
+    elif check or errors or points_left:
+        _check_slide(b, title, kicker, check, errors, points_left)
+
+
+def _idea_with_figure(c: SlideCanvas, content: dict, lead: str, points: list[str], *, flip: bool) -> None:
+    figure = content["_figure"]
+    p = c.palette
+    fig_w = 7.3
+    fig_x = MARGIN if flip else SLIDE_WIDTH - MARGIN - fig_w
+    text_x = MARGIN + fig_w + 0.45 if flip else MARGIN
+    text_w = SLIDE_WIDTH - 2 * MARGIN - fig_w - 0.45
+    frame = c.card(fig_x, 1.8, fig_w, 4.95, fill="FFFFFF")
+    frame.line.color.rgb = rgb(p.line)
+    picture = c.picture(figure.png, fig_x + 0.15, 1.92, fig_w - 0.3, 4.3)
+    caption = c.text(clean(figure.caption), fig_x + 0.2, 6.25, fig_w - 0.4, 0.45, size=12,
+                     color=p.muted, minimum=9, align=PP_ALIGN.CENTER)
+    credit_text = clean(figure.credit)
+    if credit_text:
+        c.text(credit_text, fig_x + 0.2, 6.78, fig_w - 0.4, 0.25, size=8, color=p.muted,
+               align=PP_ALIGN.CENTER, minimum=7)
+    bar = c.shape(MSO_SHAPE.RECTANGLE, text_x, 1.9, 0.07, 1.6, fill=p.primary)
+    lead_box = c.text(lead, text_x + 0.25, 1.82, text_w - 0.25, 1.9, size=21, minimum=15,
+                      font=HEAD_FONT, color=p.dark, spacing=1.12)
+    c.step(frame, picture, caption)
+    c.step(bar, lead_box)
+    if points:
+        _icon_rows(c, "bulb", points, text_x, 4.0, text_w, 2.75, icon_fill=p.accent, size=16,
+                   minimum=12, max_items=3)
+
+
+def _idea_with_diagram(c: SlideCanvas, content: dict, lead: str) -> None:
+    p = c.palette
+    spec = _figure_spec(content)
+    diagram = _section_diagram(content)  # the lesson's slide diagram comes first
+    if not diagram and spec and spec.get("kind") in _NATIVE_LISTS:
+        diagram = {
+            "type": spec["kind"],
+            "title": spec.get("title") or "",
+            "nodes": [{"label": item.get("label"), "detail": item.get("detail")} for item in spec["items"]],
+        }
+    diagram = diagram or {"type": "process", "nodes": []}
+    if lead:
+        band = c.shape(MSO_SHAPE.RECTANGLE, MARGIN, 1.82, 0.07, 1.05, fill=p.primary)
+        text = c.text(lead, MARGIN + 0.25, 1.75, SLIDE_WIDTH - 2 * MARGIN - 0.25, 1.2, size=20,
+                      minimum=14, font=HEAD_FONT, color=p.dark)
+        c.step(band, text)
+    c.diagram(diagram, MARGIN, 3.1 if lead else 1.9, SLIDE_WIDTH - 2 * MARGIN, 3.75 if lead else 4.9)
+
+
+def _idea_with_table(c: SlideCanvas, spec: dict, lead: str, figure) -> None:
+    p = c.palette
+    top = 1.85
+    if lead:
+        text = c.text(lead, MARGIN, 1.78, SLIDE_WIDTH - 2 * MARGIN, 1.0, size=19, minimum=14,
+                      font=HEAD_FONT, color=p.dark)
+        c.step(text)
+        top = 2.95
+    columns = [clean(value) for value in spec.get("columns") or []][:5]
+    rows = [[clean(cell) for cell in row[: len(columns)]] for row in (spec.get("rows") or [])[:7]]
+    table = c.table(columns, rows, MARGIN, top, SLIDE_WIDTH - 2 * MARGIN, SLIDE_HEIGHT - top - 0.7,
+                    first_column_bold=spec.get("kind") == "comparison")
+    c.step(table, effect="wipe_down")
+    if figure and clean(figure.caption):
+        c.text(clean(figure.caption), MARGIN, SLIDE_HEIGHT - 0.62, 11.5, 0.3, size=11, color=p.muted)
+
+
+def _idea_statement(c: SlideCanvas, lead: str, points: list[str]) -> None:
+    p = c.palette
+    panel = c.card(MARGIN, 1.8, 6.1, 4.95, fill=p.dark)
+    mark = c.text("“", MARGIN + 0.3, 1.7, 1.0, 1.1, size=72, color=p.accent, font=HEAD_FONT)
+    statement = c.text(lead, MARGIN + 0.45, 2.6, 5.3, 3.9, size=25, minimum=16, font=HEAD_FONT,
+                       color="FFFFFF", spacing=1.12)
+    c.step(panel, mark, statement)
+    heading = c.text(T("Key ideas"), 7.2, 1.9, 5.5, 0.45, size=19, bold=True, color=p.dark)
+    c.step(heading)
+    _icon_rows(c, "bulb", points, 7.2, 2.5, 5.5, 4.2, icon_fill=p.accent, max_items=4)
+
+
+def _formula_spotlight(b: DeckBuilder, title: str, kicker: str, formulas: list[dict]) -> None:
+    c = b.content_slide(fmt("{title}: the formulas", title=title), kicker)
+    p = c.palette
+    rows = formulas[:3]
+    row_h = min(1.6, 4.9 / len(rows))
+    for number, formula in enumerate(rows, start=1):
+        y = 1.85 + (number - 1) * row_h
+        tile = c.card(MARGIN, y, 7.0, row_h - 0.18, fill=p.tint, shadow=False)
+        image = b.formula_picture(formula.get("latex"))
+        shapes = [tile]
+        if image:
+            # Drawn at 40 pt and 288 dpi; shown at about 28 pt so every formula has one size.
+            shapes.append(c.picture(image, MARGIN + 0.3, y + 0.12, 6.4, row_h - 0.42, align="left",
+                                    dpi=288 * 40 / 28))
+        else:
+            shapes.append(c.text(clean(formula.get("latex")), MARGIN + 0.3, y + 0.15, 6.4, row_h - 0.5,
+                                 size=22, font=MATH_FONT, anchor=MSO_ANCHOR.MIDDLE))
+        meaning = c.text(clean(formula.get("meaning")), MARGIN + 7.35, y + 0.08, 5.0, row_h - 0.3,
+                         size=17, minimum=12, anchor=MSO_ANCHOR.MIDDLE, color=p.ink)
+        c.step(*shapes)
+        c.step(meaning)
+    c.finish()
+
+
+def _worked_slide(b: DeckBuilder, title: str, kicker: str, worked: dict, errors: list[str],
+                  points: list[str]) -> None:
+    from app.artifacts.guide_html import _steps
+
     c = b.content_slide(fmt("{title}: in action", title=title), kicker)
-    right_x = MARGIN
-    right_w = SLIDE_WIDTH - 2 * MARGIN
-    if points_on_slide_b:
+    p = c.palette
+    side = bool(errors or points)
+    width = 7.9 if side else SLIDE_WIDTH - 2 * MARGIN
+    band = c.card(MARGIN, 1.8, width, 1.15, fill=p.warm_tint, shadow=False)
+    label = c.text(T("Example"), MARGIN + 0.25, 1.86, 3.0, 0.3, size=12, bold=True, color=p.accent)
+    problem = c.text(clean(worked.get("problem")), MARGIN + 0.25, 2.14, width - 0.5, 0.78, size=17,
+                     minimum=12, bold=True)
+    c.step(band, label, problem)
+    steps = _steps(worked.get("solution"))[:5]
+    if not steps:
+        steps = [clean(worked.get("solution"))]
+    row_h = min(0.95, 3.6 / max(1, len(steps)))
+    for number, step_text in enumerate(steps, start=1):
+        y = 3.15 + (number - 1) * row_h
+        badge = c.shape(MSO_SHAPE.OVAL, MARGIN, y + 0.05, 0.42, 0.42, fill=p.primary)
+        c.label_in(badge, str(number), size=13, color="FFFFFF")
+        text = c.text(step_text, MARGIN + 0.6, y, width - 0.6, row_h - 0.05, size=16, minimum=11)
+        c.step(badge, text)
+    if errors:
+        _guide_says(c, T("Watch out"), " ".join(errors[:2]), 8.85, 1.8, tone=p.alert)
+    elif points:
+        heading = c.text(T("Key ideas"), 8.85, 1.85, 3.9, 0.4, size=18, bold=True, color=p.dark)
+        c.step(heading)
+        _icon_rows(c, "bulb", points, 8.85, 2.4, 3.9, 4.3, icon_fill=p.accent, size=15, minimum=11,
+                   max_items=4)
+    c.finish()
+
+
+def _check_slide(b: DeckBuilder, title: str, kicker: str, check: str, errors: list[str],
+                 points: list[str]) -> None:
+    c = b.content_slide(fmt("{title}: in action", title=title), kicker)
+    p = c.palette
+    if points:
         heading = c.text(T("Key ideas"), MARGIN, 1.9, 5.4, 0.45, size=19, bold=True, color=p.dark)
         c.step(heading)
-        _icon_rows(c, "bulb", points_on_slide_b, MARGIN, 2.5, 5.4, 4.2, icon_fill=p.accent,
-                   max_items=4)
-        right_x = MARGIN + 5.85
-        right_w = SLIDE_WIDTH - MARGIN - right_x
-    blocks = []
-    if example:
-        label = T("Example") if worked else T("Quick check")
-        blocks.append(("search" if worked else "question", label, example, p.warm_tint, p.accent))
+        _icon_rows(c, "bulb", points, MARGIN, 2.5, 5.4, 4.2, icon_fill=p.accent, max_items=4)
+    x = MARGIN + 6.0 if points else MARGIN + 1.5
+    if check:
+        _guide_says(c, T("Quick check"), check, x, 1.8, tone=p.primary, width=5.9 if points else 8.5)
     if errors:
-        blocks.append(("warning", T("Watch out"), " ".join(errors[:2]), p.alert_tint, p.alert))
-    if not blocks:
-        c.finish()
-        return
-    if len(blocks) == 2 and not points_on_slide_b:
-        # Side by side when the slide is free.
-        widths = (right_w * 0.6 - 0.15, right_w * 0.4 - 0.15)
-        x = right_x
-        for (icon, label, body, fill, icon_fill), width in zip(blocks, widths, strict=True):
-            c.step(*_card_with_icon(c, icon, label, body, x, 1.9, width, 4.85, fill=fill,
-                                    icon_fill=icon_fill))
-            x += width + 0.3
-    else:
-        available = 4.85 - 0.25 * (len(blocks) - 1)
-        needed = [card_height(block[2], right_w, 16) for block in blocks]
-        if sum(needed) <= available:
-            heights = [max(1.9, value) for value in needed]
-        elif len(blocks) == 2:
-            heights = [available * 0.62, available * 0.38]
-        else:
-            heights = [available]
-        y = 1.9
-        for (icon, label, body, fill, icon_fill), height in zip(blocks, heights, strict=True):
-            c.step(*_card_with_icon(c, icon, label, body, right_x, y, right_w, height,
-                                    fill=fill, icon_fill=icon_fill, size=16, fit=False))
-            y += height + 0.25
+        y = 4.75 if check else 1.9
+        c.step(*_card_with_icon(c, "warning", T("Watch out"), " ".join(errors[:2]), x, y,
+                                5.9 if points else 8.5, 1.9, fill=p.alert_tint, icon_fill=p.alert,
+                                size=15))
     c.finish()
+
+
+# ---------------------------------------------------------------------------
+# The guide: an original illustrated teacher drawn from editable shapes. The same character
+# presents the lesson video (Phase 4), so learners meet one familiar face.
+# ---------------------------------------------------------------------------
+
+_SKIN = "D9A27A"
+_HAIR = "3B2F2A"
+
+
+def draw_guide(c: SlideCanvas, x: float, y: float, h: float, *, pose: str = "point") -> list:
+    """Draw the guide standing in a box of height `h` (width about 0.8h); returns the shapes."""
+    p = c.palette
+    u = h / 10
+    shapes = []
+    # body and arms
+    body = c.shape(MSO_SHAPE.ROUNDED_RECTANGLE, x + 1.6 * u, y + 5.3 * u, 5.0 * u, 4.7 * u,
+                   fill=p.dark, radius=0.35)
+    shirt = c.shape(MSO_SHAPE.ISOSCELES_TRIANGLE, x + 3.35 * u, y + 5.3 * u, 1.5 * u, 1.3 * u,
+                    fill="FFFFFF", rotation=180)
+    if pose == "wave":
+        arm = c.shape(MSO_SHAPE.ROUNDED_RECTANGLE, x + 5.9 * u, y + 3.0 * u, 1.1 * u, 3.4 * u,
+                      fill=p.dark, radius=0.5, rotation=20)
+        hand = c.shape(MSO_SHAPE.OVAL, x + 6.6 * u, y + 2.5 * u, 1.1 * u, 1.1 * u, fill=_SKIN)
+    else:  # pointing up and to the right, towards the speech bubble
+        arm = c.shape(MSO_SHAPE.ROUNDED_RECTANGLE, x + 6.0 * u, y + 4.1 * u, 1.0 * u, 3.2 * u,
+                      fill=p.dark, radius=0.5, rotation=50)
+        hand = c.shape(MSO_SHAPE.OVAL, x + 7.4 * u, y + 3.9 * u, 1.0 * u, 1.0 * u, fill=_SKIN)
+    shapes += [arm, hand, body, shirt]
+    # head
+    hair = c.shape(MSO_SHAPE.OVAL, x + 2.45 * u, y + 0.5 * u, 3.9 * u, 3.4 * u, fill=_HAIR)
+    neck = c.shape(MSO_SHAPE.RECTANGLE, x + 3.75 * u, y + 4.3 * u, 1.3 * u, 1.2 * u, fill=_SKIN)
+    face = c.shape(MSO_SHAPE.OVAL, x + 2.7 * u, y + 1.15 * u, 3.4 * u, 3.6 * u, fill=_SKIN)
+    shapes += [hair, neck, face]
+    for gx in (3.05, 4.55):  # glasses and eyes
+        lens = c.shape(MSO_SHAPE.OVAL, x + gx * u, y + 2.35 * u, 1.2 * u, 1.0 * u, line=_HAIR,
+                       line_width=max(1.0, 1.6 * u * 72 / 10))
+        eye = c.shape(MSO_SHAPE.OVAL, x + (gx + 0.45) * u, y + 2.7 * u, 0.3 * u, 0.3 * u, fill=_HAIR)
+        shapes += [lens, eye]
+    bridge = c.line(x + 4.25 * u, y + 2.8 * u, x + 4.55 * u, y + 2.8 * u, color=_HAIR, width=1.5)
+    smile = c.polyline([(x + 3.75 * u, y + 3.75 * u), (x + 4.1 * u, y + 4.0 * u),
+                        (x + 4.7 * u, y + 4.0 * u), (x + 5.05 * u, y + 3.75 * u)], color="7A3E2A",
+                       width=max(1.25, 1.8 * u * 72 / 10))
+    shapes += [bridge, smile]
+    return shapes
+
+
+def _guide_says(c: SlideCanvas, label: str, text: str, x: float, y: float, *, tone: str,
+                width: float = 3.9, beside: bool = False) -> None:
+    """The guide with a speech bubble: used for warnings and quick checks.
+
+    By default the guide stands under the bubble; `beside` puts the guide to its left."""
+    p = c.palette
+    if beside:
+        bubble_h = min(1.9, max(1.2, 0.75 + text_height(text, width - 0.5, 16)))
+        person = draw_guide(c, x - 2.1, SLIDE_HEIGHT - 0.45 - 2.4, 2.4, pose="wave")
+        bubble = c.shape(MSO_SHAPE.ROUNDED_RECTANGULAR_CALLOUT, x, y, width, bubble_h, fill="FFFFFF",
+                         line=tone, line_width=1.75)
+        bubble.adjustments[0] = -0.62
+        bubble.adjustments[1] = 0.25
+        head = c.text(label, x + 0.25, y + 0.15, width - 0.5, 0.35, size=13, bold=True, color=tone)
+        body = c.text(text, x + 0.25, y + 0.5, width - 0.5, bubble_h - 0.6, size=16,
+                      minimum=11)
+        c.step(*person)
+        c.step(bubble, head, body)
+        return
+    bubble_h = min(3.2, max(1.6, 0.75 + text_height(text, width - 0.5, 16)))
+    bubble = c.shape(MSO_SHAPE.ROUNDED_RECTANGULAR_CALLOUT, x, y, width, bubble_h, fill="FFFFFF",
+                     line=tone, line_width=1.75)
+    bubble.adjustments[0] = -0.28
+    bubble.adjustments[1] = 0.78
+    head = c.text(label, x + 0.25, y + 0.15, width - 0.5, 0.35, size=13, bold=True, color=tone)
+    body = c.text(text, x + 0.25, y + 0.5, width - 0.5, bubble_h - 0.6, size=16,
+                  minimum=11)
+    figure_h = min(2.6, SLIDE_HEIGHT - 0.55 - (y + bubble_h + 0.25))
+    person = draw_guide(c, x - 0.2, y + bubble_h + 0.25, figure_h, pose="point") if figure_h > 1.3 else []
+    c.step(*person, effect="fade")
+    c.step(bubble, head, body)
 
 
 def _example_text(worked: Any) -> str:

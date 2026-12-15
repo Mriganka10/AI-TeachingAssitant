@@ -48,6 +48,43 @@ class Settings(BaseSettings):
     video_illustrations_enabled: bool = True
     video_max_illustrations: int = 8
     video_captions_enabled: bool = True
+    # Lesson figures (visual engine): diagrams and charts are always drawn by code; real photos
+    # come from Wikimedia Commons (open licences only, credited); illustrations from Gemini.
+    # Teacher's guide PDF: "auto" prints the book layout with Chrome/Edge/Chromium when one is
+    # installed (falls back to the built-in layout); "browser" or "reportlab" forces one engine.
+    pdf_engine: str = "auto"
+    pdf_browser_path: str = ""
+    pdf_browser_timeout_seconds: int = 90
+    # 3D models (Phase 6). Photo to 3D uses Stability AI Stable Fast 3D (about 2 credits each).
+    model3d_max_mb: int = 100
+    stability_api_key: str = ""
+    model3d_photo_timeout_seconds: int = 150
+    # Launch readiness (Phase 7): privacy, data rights and operations.
+    # Comma-separated emails that may open the admin page.
+    admin_emails: str = ""
+    # Bump when the privacy notice changes; everyone is asked to accept the new version once.
+    privacy_notice_version: str = "2026-12"
+    privacy_contact_email: str = ""  # grievance officer / privacy contact shown in the notice
+    company_name: str = ""
+    max_export_mb: int = 500  # largest "download my data" ZIP; bigger files are listed instead
+    metrics_token: str = ""  # protects /metrics; empty = /metrics is off
+    sentry_dsn: str = ""  # optional error reporting (pip install sentry-sdk)
+    # Lesson video style: "sketch" (hand-drawn pictures on grid paper, one narrator) or "classic"
+    # (the earlier diagram cards). Sketch pictures need GEMINI_API_KEY; without it scenes keep
+    # their hand-drawn layout without the picture.
+    video_style: str = "sketch"
+    video_sketch_max_pictures: int = 28
+    # Classic style only: the presenter badge in the corner of every scene.
+    video_presenter: bool = False
+    figures_enabled: bool = True
+    figure_photos_enabled: bool = True
+    figure_verify_photos: bool = True  # an AI check confirms each photo shows what is needed
+    figure_photo_candidates: int = 3
+    figure_illustrations_enabled: bool = True  # needs GEMINI_API_KEY
+    figure_max_photos: int = 4  # per lesson
+    figure_max_illustrations: int = 3  # per lesson
+    figure_image_timeout_seconds: int = 20
+    wikimedia_contact: str = ""  # email or URL Wikimedia can reach you at (falls back to RESEARCH_CONTACT_EMAIL)
     gemini_api_key: str | None = None
     gemini_image_model: str = "gemini-2.5-flash-image"
     gemini_image_timeout_seconds: int = 90
@@ -99,6 +136,8 @@ class Settings(BaseSettings):
     grading_workers: int = 4
     grading_max_answers: int = 80
     grading_max_pages: int = 6  # pages (photos or PDF pages) read per student
+    grading_max_script_pages: int = 24  # pages per student when marking a whole question paper
+    grading_max_scan_pages: int = 400  # pages in one scanned PDF of a whole class
     grading_max_answer_chars: int = 20_000
     grading_file_max_mb: int = 15
     equation_model: str | None = None  # defaults to OPENAI_MODEL
@@ -138,6 +177,22 @@ class Settings(BaseSettings):
     research_max_new_sections: int = 4
     research_source_timeout_seconds: int = 15
     research_contact_email: str = ""  # optional; identifies requests to Crossref's polite pool
+    # Claim-by-claim evidence check (Phase 5): open scholarly databases, no keys required.
+    research_check_claims: bool = True
+    research_max_claims: int = 20
+    research_max_reference_checks: int = 80
+    # Comma-separated subset of: openalex, crossref, semantic_scholar, arxiv, europe_pmc,
+    # courtlistener. Empty = choose by the paper's field.
+    research_databases: str = ""
+    openalex_api_key: str = ""  # optional, raises OpenAlex limits
+    semantic_scholar_api_key: str = ""  # optional, raises Semantic Scholar limits
+    courtlistener_token: str = ""  # optional, enables US case law for law papers
+    # Optional second model for judging claims: Claude (Anthropic). "auto" uses Claude when
+    # ANTHROPIC_API_KEY is set and falls back to OpenAI; "openai" never uses Claude.
+    research_judge_provider: str = "auto"
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-opus-5-5"
+    anthropic_timeout_seconds: int = 180
     agent_execution_backend: str = "background"
     # In "background" mode jobs run inside the web process, so a restart interrupts them. On
     # startup, unfinished jobs are resumed (or completed with a note if only the video was left).
