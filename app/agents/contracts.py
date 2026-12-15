@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from app.agents.relevance import topic_relevance_issues
+from app.visuals.figures import FIGURE_SCHEMA
 
 
 def _string(*, enum: list[str] | None = None) -> dict:
@@ -112,6 +113,10 @@ TEACHING_SCHEMA = _object(
                             "teaching_tip": _string(),
                             "source_refs": _array(_string()),
                             "diagram": DIAGRAM,
+                            "figure": FIGURE_SCHEMA,
+                            "formulas": _array(
+                                _object({"latex": _string(), "meaning": _string()}), maximum=4
+                            ),
                         }
                     ),
                 }

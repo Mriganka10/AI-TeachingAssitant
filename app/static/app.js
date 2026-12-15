@@ -73,9 +73,9 @@ const PORTAL_TEXT = {
     intro: "Sign in with your institutional email to review and revise your papers. We'll send you a one-time code.",
   },
 };
-const STUDENT_PAGES = ["explain", "videos", "lesson", "maths", "classes", "class", "join", "assignment"];
+const STUDENT_PAGES = ["explain", "videos", "lesson", "maths", "classes", "class", "join", "assignment", "models", "account"];
 // Teacher and Researcher sign-ins open separate workspaces of one staff account.
-const RESEARCH_PAGES = ["home", "review", "reviews", "materials", "lesson", "join"];
+const RESEARCH_PAGES = ["home", "review", "reviews", "materials", "lesson", "join", "models", "account", "admin"];
 const TEACHER_ONLY_OUT = ["review", "reviews"];
 const WORKSPACE = {
   teacher: { name: "Teaching workspace", other: "researcher", switchLabel: "Switch to Research" },
@@ -330,6 +330,9 @@ $("#switch-workspace").onclick = async () => {
 // ---------------------------------------------------------------------------
 
 const PAGE_TITLES = {
+  models: "3D models",
+  account: "Account and privacy",
+  admin: "Admin",
   maths: "Solve maths",
   classes: "Classes",
   class: "Class",
@@ -357,6 +360,8 @@ function greeting() {
 }
 
 function showWorkspace(user) {
+  state.me = user;
+  checkAccount(); // privacy notice and, for learners, age / guardian consent (asked once)
   // "prof.sen@..." or "dr_rao@..." -> "Sen", "Rao": the title is added below, so drop one in the email.
   const displayName = user.email.split("@")[0].replace(/[._-]+/g, " ").trim()
     .replace(/^(prof|professor|dr)\s+(?=\S)/i, "");
@@ -445,6 +450,9 @@ function route() {
   if (name === "quiz" && id) openQuiz(id);
   if (name === "grade") refreshGrade();
   if (name === "assignment" && id) openAssignment(id);
+  if (name === "models") refreshModels();
+  if (name === "account") refreshAccount();
+  if (name === "admin") refreshAdmin();
 }
 
 window.addEventListener("hashchange", route);
@@ -865,6 +873,9 @@ $("#review-form").onsubmit = async (event) => {
         instructions: $("#review-instructions").value.trim(),
         generate_revision: $("#review-revision").checked,
         use_web_search: $("#review-web").checked,
+        check_claims: $("#review-claims").checked,
+        ai_disclosure: $("#review-disclosure").checked,
+        citation_style: $("#review-citation-style").value,
         collections: $("#review-related").checked ? REVIEW_COLLECTIONS : [],
       }),
     });
@@ -1288,10 +1299,57 @@ function renderReviewPreview(result) {
       <div class="panel"><h3>Scores</h3><ul class="scores">${bars || '<li class="empty">No scores.</li>'}</ul></div>
       <div class="panel"><h3>Main concerns</h3><ul class="concerns">${concerns || '<li class="empty">None.</li>'}</ul></div>
     </div>
+    ${evidencePanel(result.evidence)}
     <div class="panel"><h3>At a glance</h3>
       <div class="counts">${counts.map(([value, label]) => `<div><strong>${value}</strong><small>${label}</small></div>`).join("")}</div>
     </div>`;
   $("#lesson-preview").classList.remove("hidden");
+}
+
+const EVIDENCE_VERDICTS = {
+  supported: "Supported",
+  partly_supported: "Partly supported",
+  contradicted: "Contradicted",
+  no_evidence_found: "No evidence found",
+};
+
+// Claim-by-claim evidence check: each claim, its result and the exact quote it rests on.
+function evidencePanel(evidence) {
+  if (!evidence) return "";
+  if (evidence.error && !(evidence.claims || []).length) {
+    return `<div class="panel"><h3>Evidence check</h3><p class="empty">${escapeHtml(evidence.error)}</p></div>`;
+  }
+  const claims = evidence.claims || [];
+  if (!claims.length) return "";
+  const summary = Object.entries(EVIDENCE_VERDICTS)
+    .filter(([key]) => (evidence.summary || {})[key])
+    .map(([key, label]) => `<span class="ev-verdict ${key}">${evidence.summary[key]} ${escapeHtml(label.toLowerCase())}</span>`)
+    .join("");
+  const rows = claims.map((claim) => {
+    const item = (claim.evidence || [])[0];
+    const link = item ? (item.doi ? `https://doi.org/${item.doi}` : item.url || "") : "";
+    const source = item
+      ? `<blockquote>“${escapeHtml(item.quote)}”</blockquote>
+         <small>${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>` : escapeHtml(item.title)}
+         ${item.year ? ` (${escapeHtml(item.year)})` : ""} · ${escapeHtml(item.database || "")}${item.retracted ? " · <b>retracted</b>" : ""}</small>`
+      : "";
+    return `<li>
+      <div class="claim-head"><span class="ev-verdict ${escapeHtml(claim.verdict)}">${escapeHtml(EVIDENCE_VERDICTS[claim.verdict] || "")}</span>
+        <small>${escapeHtml(claim.location_label || "")}${claim.cited_in_paper ? "" : " · not cited in the paper"}</small></div>
+      <p>${escapeHtml(claim.claim)}</p>
+      ${claim.explanation ? `<small class="muted">${escapeHtml(claim.explanation)}</small>` : ""}
+      ${source}
+    </li>`;
+  }).join("");
+  const refs = evidence.references || {};
+  const refLine = refs.checked
+    ? `<p class="muted">Reference list: ${refs.found || 0} of ${refs.checked} found${(refs.retracted || []).length ? `, <b>${refs.retracted.length} retracted</b>` : ", none retracted"}.</p>`
+    : "";
+  return `<div class="panel evidence"><h3>Evidence check</h3>
+    <div class="verdicts">${summary}</div>
+    <p class="muted">Searched: ${escapeHtml((evidence.databases || []).join(", ") || "open databases")}. Quotes are copied exactly from the abstracts found.</p>
+    ${refLine}
+    <ul class="claims">${rows}</ul></div>`;
 }
 
 function renderPreview(result, job) {
@@ -1326,10 +1384,32 @@ function renderPreview(result, job) {
       <div class="panel"><h3>Learning goals</h3><ol class="objective-list">${listItems(result.learning_objectives)}</ol></div>
       <div class="panel"><h3>Lesson plan</h3>${parts || '<p class="empty">No sections.</p>'}</div>
     </div>
+    ${lessonFigures(result, sections)}
     <div class="panel"><h3>Practice and assessment</h3>
       <div class="counts">${counts.map(([value, label]) => `<div><strong>${value}</strong><small>${label}</small></div>`).join("")}</div>
     </div>`;
   $("#lesson-preview").classList.remove("hidden");
+}
+
+// The figures drawn for the teacher's guide, each under its section title.
+function lessonFigures(result, sections) {
+  const figures = (result.figures || []).filter((figure) => figure.artifact_id);
+  if (!figures.length) return "";
+  const cards = figures.map((figure) => {
+    const section = sections[figure.section] || {};
+    const src = `/api/artifacts/${encodeURIComponent(figure.artifact_id)}?inline=true`;
+    const credit = figure.credit
+      ? `<small class="figure-credit">${figure.source_url
+        ? `<a href="${escapeHtml(figure.source_url)}" target="_blank" rel="noopener">${escapeHtml(figure.credit)}</a>`
+        : escapeHtml(figure.credit)}</small>`
+      : "";
+    return `<figure class="lesson-figure">
+      <a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${escapeHtml(figure.alt_text || figure.caption || "")}" loading="lazy"></a>
+      <figcaption><strong>Figure ${escapeHtml(figure.number)}</strong>${section.title ? ` · ${escapeHtml(section.title)}` : ""}
+        ${figure.caption ? `<span>${escapeHtml(figure.caption)}</span>` : ""}${credit}</figcaption>
+    </figure>`;
+  }).join("");
+  return `<div class="panel"><h3>Figures in the guide</h3><div class="figure-grid">${cards}</div></div>`;
 }
 
 function renderReview(job, elapsedSeconds) {
@@ -1648,11 +1728,23 @@ function renderEquation(job, elapsedSeconds) {
   const verdict = VERDICTS[check.verdict];
   const mistakes = (check.mistakes || []).map((item) => `<li><strong>${escapeHtml(item.where)}</strong>
       <span>${escapeHtml(item.issue)}</span><small>Fix: ${escapeHtml(item.fix)}</small></li>`).join("");
+  const mine = job.status === "completed" && (!job.created_by || !state.me?.email || job.created_by === state.me.email);
+  const followups = result.followups || [];
   const steps = (result.steps || []).map((step, index) => `<li>
       <div class="step-head"><b>${index + 1}</b><strong>${escapeHtml(step.heading)}</strong></div>
-      <p>${escapeHtml(step.explanation)}</p>${mathBlock(step)}</li>`).join("");
-  const practice = (result.practice || []).map((item) => `<li>${mathBlock(item)}
-      <details><summary>Show answer</summary><span>${escapeHtml(item.answer)}</span></details></li>`).join("");
+      <p>${escapeHtml(step.explanation)}</p>${mathBlock(step)}
+      ${mine ? `<button class="text-button step-ask" type="button" data-step-ask="${index}">I don't get this step</button>
+        <div class="step-replies" data-step-replies="${index}">${followups.filter((item) => item.step === index).map(followUpHtml).join("")}</div>` : ""}</li>`).join("");
+  const attempts = result.practice_attempts || {};
+  const practice = (result.practice || []).map((item, index) => {
+    const tried = attempts[String(index)];
+    return `<li>${mathBlock(item)}
+      ${mine ? `<form class="practice-check" data-practice="${index}">
+        <input maxlength="200" placeholder="Your answer, e.g. x = 3, 4" value="${escapeHtml(tried?.answer || "")}" aria-label="Your answer to practice problem ${index + 1}">
+        <button class="secondary-button" type="submit">Check</button></form>
+        <p class="practice-result ${tried ? (tried.correct ? "right" : "wrong") : "hidden"}" data-practice-result="${index}">${tried ? practiceText(tried) : ""}</p>` : ""}
+      <details><summary>Show answer</summary><span>${escapeHtml(item.answer)}</span></details></li>`;
+  }).join("");
   const imageId = request.image_document_id;
   $("#lesson-preview").innerHTML = `
     <div class="maths-top">
@@ -1676,12 +1768,103 @@ function renderEquation(job, elapsedSeconds) {
       ${result.intro ? `<p class="purpose">${escapeHtml(result.intro)}</p>` : ""}
       <ol class="worked-steps">${steps}</ol>
     </div>
+    ${mine ? `<div class="panel maths-ask">
+      <h3>Still stuck? Ask about this solution</h3>
+      <div id="maths-replies">${followups.filter((item) => item.step === null || item.step === undefined).map(followUpHtml).join("")}</div>
+      <form id="maths-ask-form" class="inline-form">
+        <input id="maths-ask-input" maxlength="600" placeholder="e.g. Why do we divide both sides by 2? · Can I solve it another way?">
+        <button class="primary-button inline" type="submit">Ask</button>
+      </form></div>` : ""}
     <div class="preview-grid">
       <div class="panel"><h3>Remember</h3><ul class="plain-list">${(result.key_ideas || []).map((idea) => `<li>${escapeHtml(idea)}</li>`).join("")}</ul></div>
       <div class="panel"><h3>Try these</h3><ol class="practice">${practice}</ol></div>
     </div>`;
   $("#lesson-preview").classList.remove("hidden");
+  state.mathsJob = job.job_id || job.id;
 }
+
+function followUpHtml(item) {
+  return `<div class="follow-up"><p class="follow-q">${escapeHtml(item.question)}</p>
+    <p>${escapeHtml(item.answer)}</p>${(item.lines || []).map(mathBlock).join("")}</div>`;
+}
+
+function practiceText(result) {
+  return `${result.correct ? "✓" : "✗"} ${escapeHtml(result.feedback || "")}${result.hint ? ` <span>Hint: ${escapeHtml(result.hint)}</span>` : ""}`;
+}
+
+async function askMaths(question, step, target, button) {
+  if (!question || !state.mathsJob) return;
+  const waiting = document.createElement("div");
+  waiting.className = "follow-up waiting";
+  waiting.innerHTML = `<p class="follow-q">${escapeHtml(question)}</p><p>Thinking...</p>`;
+  target.append(waiting);
+  if (button) button.disabled = true;
+  try {
+    const reply = await api(`/api/maths/${encodeURIComponent(state.mathsJob)}/ask`, {
+      method: "POST", body: JSON.stringify({ question, step }),
+    });
+    waiting.outerHTML = followUpHtml(reply);
+  } catch (error) {
+    waiting.innerHTML = `<p class="follow-q">${escapeHtml(question)}</p><p class="form-error">${escapeHtml(error.message)}</p>`;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+$("#lesson-preview").addEventListener("click", (event) => {
+  const ask = event.target.closest("[data-step-ask]");
+  if (!ask) return;
+  const step = Number(ask.dataset.stepAsk);
+  const box = $(`[data-step-replies="${step}"]`);
+  if (box.querySelector(".step-ask-form")) return box.querySelector("input").focus();
+  const form = document.createElement("form");
+  form.className = "inline-form step-ask-form";
+  form.innerHTML = `<input maxlength="600" value="Can you explain step ${step + 1} more simply?" aria-label="Your question about step ${step + 1}">
+    <button class="primary-button inline" type="submit">Ask</button>`;
+  form.onsubmit = (submit) => {
+    submit.preventDefault();
+    const question = form.querySelector("input").value.trim();
+    form.remove();
+    askMaths(question, step, box);
+  };
+  box.append(form);
+  form.querySelector("input").select();
+});
+
+$("#lesson-preview").addEventListener("submit", async (event) => {
+  if (event.target.id === "maths-ask-form") {
+    event.preventDefault();
+    const input = $("#maths-ask-input");
+    const question = input.value.trim();
+    if (!question) return;
+    input.value = "";
+    askMaths(question, null, $("#maths-replies"), event.target.querySelector("button"));
+    return;
+  }
+  const form = event.target.closest("[data-practice]");
+  if (!form) return;
+  event.preventDefault();
+  const index = Number(form.dataset.practice);
+  const answer = form.querySelector("input").value.trim();
+  const out = $(`[data-practice-result="${index}"]`);
+  if (!answer) return;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  out.className = "practice-result";
+  out.textContent = "Checking...";
+  try {
+    const result = await api(`/api/maths/${encodeURIComponent(state.mathsJob)}/practice/${index}`, {
+      method: "POST", body: JSON.stringify({ answer }),
+    });
+    out.className = `practice-result ${result.correct ? "right" : "wrong"}`;
+    out.innerHTML = practiceText(result);
+  } catch (error) {
+    out.className = "practice-result wrong";
+    out.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 // ---------------------------------------------------------------------------
 // Grade answers (uploaded answer sheets) and the grading result page
@@ -1694,6 +1877,10 @@ function syncGradeFiles() {
     : "Choose answer files or drag them here";
   const students = new Set(files.map((file) => file.name.replace(/\.[^.]+$/, "")
     .replace(/[_\-.]+/g, " ").replace(/\s+(page|pg|p)\s*\d+$/i, "").trim().toLowerCase()));
+  if ($('input[name="grade-upload"]:checked')?.value === "scan") {
+    $("#grade-file-list").innerHTML = files.map((file) => `<li>${escapeHtml(file.name)} · ${formatSize(file.size)}</li>`).join("");
+    return;
+  }
   $("#grade-file-list").innerHTML = files.length
     ? `<li class="chip-note">${students.size} student${students.size === 1 ? "" : "s"}</li>`
       + files.slice(0, 40).map((file) => `<li>${escapeHtml(file.name)}</li>`).join("")
@@ -1702,7 +1889,102 @@ function syncGradeFiles() {
 
 wireDropZone($("#grade-drop"), $("#grade-files"), syncGradeFiles);
 
+// A question paper: Q1 5 marks, Q2 10 marks... used by "Grade answers" and by class assignments.
+function paperRow(item = {}, index = 0) {
+  return `<li class="paper-row">
+    <div class="paper-row-top"><input class="paper-number" maxlength="12" value="${escapeHtml(item.number || String(index + 1))}" aria-label="Question number">
+      <textarea class="paper-question" maxlength="8000" rows="2" placeholder="The question as students saw it">${escapeHtml(item.question || "")}</textarea>
+      <label class="paper-marks"><input type="number" min="1" max="1000" value="${item.marks || 5}" aria-label="Marks"><span>marks</span></label>
+      <button class="icon-text" type="button" data-paper-remove aria-label="Remove question">×</button></div>
+    <details class="paper-more" ${item.model_answer || item.rubric ? "open" : ""}><summary>Model answer and marking scheme <span class="optional">optional</span></summary>
+      <div class="field-row"><textarea class="paper-model" maxlength="8000" rows="2" placeholder="Model answer">${escapeHtml(item.model_answer || "")}</textarea>
+        <textarea class="paper-rubric" maxlength="8000" rows="2" placeholder="e.g. Definition 2 marks; example 3 marks">${escapeHtml(item.rubric || "")}</textarea></div></details>
+  </li>`;
+}
+
+function readPaper(listId) {
+  return [...$$(`#${listId} .paper-row`)].map((row) => ({
+    number: row.querySelector(".paper-number").value.trim(),
+    question: row.querySelector(".paper-question").value.trim(),
+    marks: +row.querySelector(".paper-marks input").value || 0,
+    model_answer: row.querySelector(".paper-model").value.trim(),
+    rubric: row.querySelector(".paper-rubric").value.trim(),
+  }));
+}
+
+function syncPaperTotal(listId) {
+  const paper = readPaper(listId);
+  const total = paper.reduce((sum, item) => sum + (item.marks || 0), 0);
+  $(`#${listId}-total`).textContent = `${paper.length} question${paper.length === 1 ? "" : "s"} · ${total} marks in all`;
+}
+
+function ensurePaper(listId) {
+  if (!$$(`#${listId} .paper-row`).length) {
+    $(`#${listId}`).innerHTML = [0, 1, 2].map((index) => paperRow({}, index)).join("");
+  }
+  syncPaperTotal(listId);
+}
+
+function checkPaper(paper) {
+  if (!paper.length) return "Add at least one question.";
+  for (const [index, item] of paper.entries()) {
+    if (!item.question) return `Type question ${item.number || index + 1}, or remove it.`;
+    if (!(item.marks >= 1)) return `Give question ${item.number || index + 1} its marks.`;
+  }
+  return "";
+}
+
+document.addEventListener("click", (event) => {
+  const add = event.target.closest("[data-paper-add]");
+  if (add) {
+    const list = $(`#${add.dataset.paperAdd}`);
+    const count = list.querySelectorAll(".paper-row").length;
+    if (count >= 40) return alert("A paper can have at most 40 questions.");
+    list.insertAdjacentHTML("beforeend", paperRow({}, count));
+    list.querySelectorAll(".paper-question")[count].focus();
+    syncPaperTotal(list.id);
+    return;
+  }
+  const remove = event.target.closest("[data-paper-remove]");
+  if (remove) {
+    const list = remove.closest(".paper-rows");
+    remove.closest(".paper-row").remove();
+    syncPaperTotal(list.id);
+  }
+});
+document.addEventListener("input", (event) => {
+  const list = event.target.closest(".paper-rows");
+  if (list) syncPaperTotal(list.id);
+});
+
+function gradeKind() {
+  return $('input[name="grade-kind"]:checked').value;
+}
+function gradeUpload() {
+  return $('input[name="grade-upload"]:checked').value;
+}
+function syncGradeForm() {
+  $$("[data-grade-kind]").forEach((block) => block.classList.toggle("hidden", block.dataset.gradeKind !== gradeKind()));
+  if (gradeKind() === "paper") ensurePaper("grade-paper");
+  const scan = gradeUpload() === "scan";
+  $("#grade-scan-options").classList.toggle("hidden", !scan);
+  $("#grade-files").accept = scan ? ".pdf,.png,.jpg,.jpeg,.webp" : ".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md";
+  $("#grade-drop-hint").textContent = scan
+    ? "The whole class's scripts scanned in order, one after another (a scanner or a phone scanning app). Up to 400 pages."
+    : 'Name each file after the student, e.g. "Asha Roy.jpg". Several pages: "Asha Roy page 1.jpg", "Asha Roy page 2.jpg".';
+  syncGradeFiles();
+}
+$$('input[name="grade-kind"], input[name="grade-upload"]').forEach((input) => input.addEventListener("change", syncGradeForm));
+
+function syncAssignmentKind() {
+  const kind = $('input[name="as-kind"]:checked').value;
+  $$("[data-as-kind]").forEach((block) => block.classList.toggle("hidden", block.dataset.asKind !== kind));
+  if (kind === "paper") ensurePaper("as-paper");
+}
+$$('input[name="as-kind"]').forEach((input) => input.addEventListener("change", syncAssignmentKind));
+
 async function refreshGrade() {
+  syncGradeForm();
   try {
     const jobs = (await loadJobs()).filter(isGrading);
     $("#grade-list").innerHTML = jobs.length
@@ -1717,8 +1999,16 @@ $("#grade-form").onsubmit = async (event) => {
   event.preventDefault();
   const files = [...$("#grade-files").files];
   if (!files.length) {
-    alert("Add the students' answer files first.");
+    alert(gradeUpload() === "scan" ? "Add the scanned PDF of the class first." : "Add the students' answer files first.");
     return;
+  }
+  let paper = null;
+  if (gradeKind() === "paper") {
+    paper = readPaper("grade-paper");
+    const problem = checkPaper(paper);
+    if (problem) return alert(problem);
+  } else if (!$("#grade-question").value.trim()) {
+    return alert("Type the question first.");
   }
   const button = $("#submit-grade");
   button.disabled = true;
@@ -1731,10 +2021,16 @@ $("#grade-form").onsubmit = async (event) => {
     data.append("rubric", $("#grade-rubric").value.trim());
     data.append("max_marks", $("#grade-marks").value);
     data.append("language", $("#grade-language").value.trim() || "English");
+    if (paper) data.append("paper", JSON.stringify(paper));
+    if (gradeUpload() === "scan") {
+      data.append("scan", "true");
+      data.append("pages_per_student", String(+$("#grade-pages-per").value || 0));
+    }
     files.forEach((file) => data.append("files", file));
     const queued = await postForm("/api/agents/grading", data);
     event.target.reset();
-    syncGradeFiles();
+    $("#grade-paper").innerHTML = "";
+    syncGradeForm();
     go(`#/lesson/${queued.job_id}`);
   } catch (error) {
     alert(error.message);
@@ -1744,13 +2040,29 @@ $("#grade-form").onsubmit = async (event) => {
   }
 };
 
+function questionBreakdown(questions) {
+  return `<ol class="q-breakdown">${questions.map((q) => {
+    const share = q.max_marks ? q.marks / q.max_marks : 0;
+    const tone = !q.attempted ? "skipped" : share >= 0.75 ? "good" : share >= 0.4 ? "mid" : "low";
+    const parts = (q.criteria || []).map((c) => `<li><span>${escapeHtml(c.criterion)}</span><b>${formatMarks(c.marks)} / ${formatMarks(c.max_marks)}</b>${c.comment ? `<small>${escapeHtml(c.comment)}</small>` : ""}</li>`).join("");
+    return `<li class="${tone}"><div class="q-head"><b>Q${escapeHtml(q.number)}</b>
+        <span class="q-marks">${formatMarks(q.marks)} / ${formatMarks(q.max_marks)}</span>
+        ${q.pages?.length ? `<small>page${q.pages.length === 1 ? "" : "s"} ${q.pages.join(", ")}</small>` : ""}
+        ${q.attempted === false ? '<span class="pill failed">Not attempted</span>' : ""}</div>
+      ${q.comment ? `<p>${escapeHtml(q.comment)}</p>` : ""}
+      ${parts ? `<details><summary>Marks by part</summary><ul class="criteria">${parts}</ul></details>` : ""}</li>`;
+  }).join("")}</ol>`;
+}
+
 function gradeDetails(grade) {
-  const criteria = (grade.criteria || []).map((item) => `<li><span>${escapeHtml(item.criterion)}</span>
+  const many = (grade.questions || []).length > 1;
+  const criteria = many ? "" : (grade.criteria || []).map((item) => `<li><span>${escapeHtml(item.criterion)}</span>
       <b>${formatMarks(item.marks)} / ${formatMarks(item.max_marks)}</b>${item.comment ? `<small>${escapeHtml(item.comment)}</small>` : ""}</li>`).join("");
   const points = (title, values) => (values || []).length
     ? `<div><strong>${title}</strong><ul>${values.map((value) => `<li>${escapeHtml(value)}</li>`).join("")}</ul></div>` : "";
   return `${grade.feedback ? `<p>${escapeHtml(grade.feedback)}</p>` : ""}
     <div class="grade-points">${points("Strengths", grade.strengths)}${points("To improve", grade.improvements)}</div>
+    ${many ? questionBreakdown(grade.questions) : ""}
     ${criteria ? `<ul class="criteria">${criteria}</ul>` : ""}
     ${grade.transcription ? `<details class="transcript"><summary>Answer as read by AI</summary><pre>${escapeHtml(grade.transcription)}</pre></details>` : ""}`;
 }
@@ -1759,9 +2071,11 @@ function renderGrading(job, elapsedSeconds) {
   const request = job.request || {};
   const result = job.result;
   $("#lesson-title").textContent = request.title || "Graded answers";
+  const students = request.answer_count ?? result?.summary?.students;
   $("#lesson-meta").textContent = [
     request.course || "",
-    `${request.answer_count || "?"} student${request.answer_count === 1 ? "" : "s"}`,
+    students ? `${students} student${students === 1 ? "" : "s"}` : request.scan ? "scanned scripts" : "",
+    (request.paper || []).length > 1 ? `${request.paper.length} questions` : "",
     `out of ${request.max_marks || result?.max_marks || ""} marks`,
     job.started_at ? formatDate(job.started_at) : "",
   ].filter(Boolean).join(" · ");
@@ -1789,6 +2103,7 @@ function renderGrading(job, elapsedSeconds) {
   else if (job.status === "completed" && job.warning) showNotice(job.warning, "warning");
   else if (job.status === "completed") showNotice("Marking is done. These are AI suggestions: check them before sharing marks.");
   else if (job.status === "content_ready") showNotice(`The marks are ready. Making the report files... (${elapsedSeconds}s)`);
+  else if (request.scan && !request.page_count) showNotice(`Reading the scanned pages and finding each student's script... (${elapsedSeconds}s)`);
   else showNotice(`Marking ${request.answer_count === 1 ? "1 answer" : `${request.answer_count || ""} answers`}... (${elapsedSeconds}s). You can leave this page; marking continues.`);
 
   if (!result) {
@@ -1796,14 +2111,16 @@ function renderGrading(job, elapsedSeconds) {
     return;
   }
   const summary = result.summary || {};
-  const rows = (result.grades || []).map((grade) => `<details class="grade-row ${grade.needs_review ? "flagged" : ""}">
-      <summary><strong>${escapeHtml(grade.student)}</strong>
+  const jobId = job.job_id || job.id;
+  const rows = (result.grades || []).map((grade) => `<details class="grade-row ${grade.needs_review ? "flagged" : ""}" ${grade.scan_pages?.length ? `data-scan-pages="${grade.scan_pages.join(",")}" data-job="${escapeHtml(jobId)}"` : ""}>
+      <summary><strong>${escapeHtml(grade.student)}${grade.source && request.scan ? `<small class="grade-source">${escapeHtml(grade.source)}</small>` : ""}</strong>
         <span class="marks">${formatMarks(grade.marks)} / ${formatMarks(grade.max_marks)}</span>
         <span class="bar"><i style="width:${Math.max(0, Math.min(100, grade.percent || 0))}%"></i></span>
         ${grade.needs_review ? `<span class="pill working" title="${escapeHtml(grade.review_reason || "")}">Check</span>` : '<span></span>'}
       </summary>
       ${grade.review_reason ? `<p class="notice warning">${escapeHtml(grade.review_reason)}</p>` : ""}
       ${gradeDetails(grade)}
+      ${grade.scan_pages?.length ? '<div class="scan-pages"></div>' : ""}
     </details>`).join("");
   const scheme = result.scheme || {};
   const schemeText = scheme.teacher_rubric
@@ -1816,10 +2133,54 @@ function renderGrading(job, elapsedSeconds) {
       <div><strong>${formatMarks(summary.highest)}</strong><small>Highest</small></div>
       <div><strong>${summary.needs_review ?? 0}</strong><small>To check</small></div>
     </div></div>
+    ${classReportHtml(result.class_report, result)}
     <div class="panel"><h3>Students</h3><div class="grade-rows">${rows}</div></div>
-    <details class="panel scheme"><summary><h3>Marking scheme used</h3></summary>${schemeText}</details>`;
+    ${(result.schemes || []).length > 1 ? `<details class="panel scheme"><summary><h3>Marking schemes used</h3></summary>${(result.paper || []).map((item, index) => {
+      const each = result.schemes[index] || {};
+      return `<h4>Q${escapeHtml(item.number)} · ${item.marks} marks</h4>${each.teacher_rubric ? `<p>${escapeHtml(each.teacher_rubric)}</p>`
+        : `<ul class="criteria">${(each.criteria || []).map((c) => `<li><span>${escapeHtml(c.criterion)}</span><b>${formatMarks(c.max_marks)}</b><small>${escapeHtml(c.what_earns_marks || "")}</small></li>`).join("")}</ul>`}`;
+    }).join("")}</details>`
+    : `<details class="panel scheme"><summary><h3>Marking scheme used</h3></summary>${schemeText}</details>`}`;
   $("#lesson-preview").classList.remove("hidden");
 }
+
+function classReportHtml(report, result) {
+  if (!report || !(result.grades || []).length) return "";
+  const most = Math.max(1, ...(report.bands || []).map((band) => band.students));
+  const bands = (report.bands || []).map((band, index) => `<div class="band b${index}">
+      <span class="band-bar"><i style="height:${(100 * band.students) / most}%"></i></span><b>${band.students}</b><small>${escapeHtml(band.label)}</small></div>`).join("");
+  const questions = (report.questions || []).filter((q) => q.percent !== null && q.percent !== undefined);
+  const questionBars = questions.length > 1 ? `<div class="report-block"><h4>By question</h4><ul class="q-bars">${questions.map((q) => {
+    const weakest = (q.weakest_parts || [])[0];
+    return `<li class="${q.percent < 40 ? "low" : q.percent < 65 ? "mid" : ""}"><span>Q${escapeHtml(q.number)}</span>
+      <span class="bar"><i style="width:${q.percent}%"></i></span><b>${q.percent}%</b>
+      ${weakest && weakest.percent < 60 ? `<small>Weakest part: ${escapeHtml(weakest.criterion)} (${weakest.percent}%)</small>` : ""}</li>`;
+  }).join("")}</ul></div>` : "";
+  const mistakes = (report.common_mistakes || []).map((item) => `<li><strong>${item.question ? `Q${escapeHtml(item.question)} · ` : ""}${escapeHtml(item.mistake)}</strong>
+      <small>about ${item.students} student${item.students === 1 ? "" : "s"}</small>${item.reteach_tip ? `<span>Re-teach: ${escapeHtml(item.reteach_tip)}</span>` : ""}</li>`).join("");
+  const list = (title, values) => (values || []).length ? `<div class="report-block"><h4>${title}</h4><ul class="plain-list">${values.map((value) => `<li>${escapeHtml(value)}</li>`).join("")}</ul></div>` : "";
+  return `<div class="panel class-report"><div class="panel-head"><h3>Class report</h3><span class="score">What to re-teach</span></div>
+    ${report.headline ? `<p class="report-headline">${escapeHtml(report.headline)}</p>` : ""}
+    <div class="report-grid">
+      <div class="report-block"><h4>Marks spread</h4><div class="bands">${bands}</div></div>
+      ${questionBars}
+    </div>
+    ${mistakes ? `<div class="report-block"><h4>Common mistakes</h4><ul class="mistake-list">${mistakes}</ul></div>` : ""}
+    <div class="report-grid">${list("What went well", report.strengths)}${list("Next lesson", report.next_lesson)}</div>
+  </div>`;
+}
+
+// Scanned scripts: show a student's pages when their row is opened (loaded only then).
+document.addEventListener("toggle", (event) => {
+  const row = event.target;
+  if (!(row instanceof HTMLDetailsElement) || !row.open || !row.dataset.scanPages) return;
+  const box = row.querySelector(".scan-pages");
+  if (!box || box.childElementCount) return;
+  box.innerHTML = row.dataset.scanPages.split(",").map((index, position) => {
+    const url = `/api/jobs/${encodeURIComponent(row.dataset.job)}/pages/${Number(index) + 1}`;
+    return `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" loading="lazy" alt="Page ${position + 1}"><small>Page ${position + 1}</small></a>`;
+  }).join("");
+}, true);
 
 // ---------------------------------------------------------------------------
 // Classes and share links
@@ -2097,18 +2458,29 @@ $("#class-share-form").onsubmit = async (event) => {
 $("#assignment-form").onsubmit = async (event) => {
   event.preventDefault();
   try {
+    const paperMode = $('input[name="as-kind"]:checked').value === "paper";
+    const questions = paperMode ? readPaper("as-paper") : [];
+    if (paperMode) {
+      const problem = checkPaper(questions);
+      if (problem) return alert(problem);
+    } else if (!$("#as-question").value.trim()) {
+      return alert("Type the question first.");
+    }
     const created = await api(`/api/classes/${state.classroom.id}/assignments`, {
       method: "POST",
       body: JSON.stringify({
         title: $("#as-title").value.trim(),
-        question: $("#as-question").value.trim(),
-        model_answer: $("#as-model").value.trim(),
-        rubric: $("#as-rubric").value.trim(),
-        max_marks: +$("#as-marks").value,
+        question: paperMode ? "" : $("#as-question").value.trim(),
+        model_answer: paperMode ? "" : $("#as-model").value.trim(),
+        rubric: paperMode ? "" : $("#as-rubric").value.trim(),
+        max_marks: paperMode ? 10 : +$("#as-marks").value || 10,
         language: $("#as-language").value.trim() || "English",
+        questions,
       }),
     });
     event.target.reset();
+    $("#as-paper").innerHTML = "";
+    syncAssignmentKind();
     $("#assignment-details").open = false;
     go(`#/assignment/${created.id}`);
   } catch (error) {
@@ -2128,11 +2500,34 @@ function syncSubmissionFiles() {
 }
 wireDropZone($("#submission-drop"), $("#submission-files"), syncSubmissionFiles);
 
-function studentGradeCard(grade, maxMarks) {
+function studentGradeCard(grade, maxMarks, submission) {
   if (!grade) return "";
   return `<div class="panel grade-card"><span class="overline">YOUR MARKS</span>
     <div class="grade-score"><b>${formatMarks(grade.marks)}</b><span>/ ${maxMarks}</span></div>
-    ${gradeDetails(grade)}</div>`;
+    ${gradeDetails({ ...grade, transcription: "" })}
+    ${studentPages(grade, submission)}</div>`;
+}
+
+// The student's own pages, each labelled with the questions found on it and their marks.
+function studentPages(grade, submission) {
+  if (!submission || !(submission.files || []).length || !(grade.questions || []).length) return "";
+  const sources = grade.page_sources || [];
+  const onPage = (pageNumber) => grade.questions.filter((q) => (q.pages || []).includes(pageNumber));
+  const cards = sources.map(([fileIndex, pageInFile], position) => {
+    const file = submission.files.find((item) => item.index === fileIndex);
+    if (!file) return "";
+    const url = `/api/submissions/${encodeURIComponent(submission.id)}/files/${fileIndex}`;
+    const isImage = /\.(png|jpe?g|webp)$/i.test(file.name);
+    const chips = onPage(position + 1).map((q) => {
+      const share = q.max_marks ? q.marks / q.max_marks : 0;
+      return `<span class="page-chip ${share >= 0.75 ? "good" : share >= 0.4 ? "mid" : "low"}">Q${escapeHtml(q.number)} · ${formatMarks(q.marks)}/${formatMarks(q.max_marks)}</span>`;
+    }).join("");
+    return `<figure class="student-page">${chips ? `<div class="page-chips">${chips}</div>` : ""}
+      ${isImage ? `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" loading="lazy" alt="Your page ${position + 1}"></a>`
+        : `<a class="page-file" href="${url}" target="_blank" rel="noopener">${escapeHtml(file.name)}<small>page ${pageInFile + 1}</small></a>`}
+      <figcaption>Page ${position + 1}</figcaption></figure>`;
+  }).join("");
+  return cards ? `<div class="student-pages"><h4>Your pages</h4><p class="field-hint">Each page shows which answers the marker found on it.</p><div class="page-grid">${cards}</div></div>` : "";
 }
 
 async function openAssignment(assignmentId) {
@@ -2145,7 +2540,9 @@ async function openAssignment(assignmentId) {
     $("#assignment-back").dataset.go = `#/class/${item.class_id}`;
     $("#assignment-back").textContent = `← ${item.class_name}`;
     $("#assignment-title").textContent = item.title;
-    $("#assignment-question").textContent = item.question;
+    $("#assignment-question").innerHTML = (item.paper || []).length
+      ? `<ol class="paper-view">${item.paper.map((q) => `<li><b>Q${escapeHtml(q.number)}</b><span>${escapeHtml(q.question)}</span><small>${q.marks} marks</small></li>`).join("")}</ol>`
+      : escapeHtml(item.question);
     if (isStudent()) {
       renderStudentAssignment(item);
       return;
@@ -2164,7 +2561,7 @@ async function openAssignment(assignmentId) {
 
 function renderStudentAssignment(item) {
   $("#assignment-meta").textContent = `${item.max_marks} marks · ${item.accepting ? "accepting answers" : "closed"}`;
-  $("#assignment-grade").innerHTML = studentGradeCard(item.grade, item.max_marks);
+  $("#assignment-grade").innerHTML = studentGradeCard(item.grade, item.max_marks, item.my_submission);
   const mine = item.my_submission;
   $("#submission-text").value = mine?.text || "";
   $("#submission-files").value = "";
@@ -2273,17 +2670,38 @@ function quizSource() {
 }
 
 function syncQuizSource() {
-  $$(".quiz-source").forEach((block) => block.classList.toggle("hidden", block.dataset.source !== quizSource()));
-  $("#quiz-count").closest(".field").classList.toggle("hidden", quizSource() === "manual");
+  const source = quizSource();
+  // The topic block also holds level, language and focus, which the photo/file source uses too.
+  $$(".quiz-source").forEach((block) => block.classList.toggle("hidden",
+    !(block.dataset.source === source || (block.dataset.source === "topic" && source === "material"))));
+  $("#quiz-topic").closest(".field").classList.toggle("hidden", source !== "topic");
+  $("#quiz-types").classList.toggle("hidden", !["topic", "material"].includes(source));
+  $("#quiz-count").closest(".field").classList.toggle("hidden", source === "manual");
 }
 $$('input[name="quiz-source"]').forEach((input) => input.addEventListener("change", syncQuizSource));
+function syncQuizMaterial() {
+  const file = $("#quiz-material").files[0];
+  $("#quiz-material-label").textContent = file ? `${file.name} · ${formatSize(file.size)}` : "Photograph a textbook page, or choose a PDF or Word file";
+  if (file) $("#quiz-document").value = "";
+}
+wireDropZone($("#quiz-material-zone"), $("#quiz-material"), syncQuizMaterial);
+
+function quizTypes() {
+  const picked = [...$$("#quiz-types input:checked")].map((input) => input.value);
+  return picked.length ? picked : ["choice"];
+}
 
 const QUIZ_STATUS = { draft: ["Draft", "working"], open: ["Open", "ready"], closed: ["Closed", "failed"] };
 
 async function refreshQuizzes() {
   syncQuizSource();
   try {
-    const [quizzes, jobs, classes] = await Promise.all([api("/api/quizzes"), loadJobs(), api("/api/classes")]);
+    const [quizzes, jobs, classes, documents] = await Promise.all([
+      api("/api/quizzes"), loadJobs(), api("/api/classes"), loadDocuments().catch(() => []),
+    ]);
+    $("#quiz-document").innerHTML = '<option value="">None</option>' + documents
+      .filter((doc) => doc.status !== "failed")
+      .map((doc) => `<option value="${escapeHtml(doc.id)}">${escapeHtml(doc.filename)}</option>`).join("");
     const lessons = jobs.filter((job) => isLesson(job) && job.status === "completed");
     $("#quiz-lesson").innerHTML = lessons.length
       ? lessons.map((job) => `<option value="${escapeHtml(job.id)}">${escapeHtml(job.title)}</option>`).join("")
@@ -2294,7 +2712,7 @@ async function refreshQuizzes() {
     $("#quiz-list").innerHTML = quizzes.length ? quizzes.map((quiz) => {
       const status = QUIZ_STATUS[quiz.status] || ["", ""];
       return `<button class="lesson-row" data-go="#/quiz/${escapeHtml(quiz.id)}">
-        <span class="row-icon review">▦</span>
+        <span class="row-icon review">${quiz.mode === "live" ? "▶" : "▦"}</span>
         <span><strong>${escapeHtml(quiz.title)}</strong><small>${quiz.question_count} questions · ${quiz.response_count} answers · code ${escapeHtml(quiz.code)} · ${formatDate(quiz.created_at)}</small></span>
         <span class="pill ${status[1]}">${status[0]}</span><span class="chev">›</span></button>`;
     }).join("") : '<div class="empty"><span>Your quizzes will appear here.</span></div>';
@@ -2322,7 +2740,13 @@ $("#quiz-form").onsubmit = async (event) => {
       level: $("#quiz-level").value,
       language: $("#quiz-language").value.trim() || "English",
       instructions: $("#quiz-instructions").value.trim(),
+      types: quizTypes(),
     });
+  } else if (source === "material") {
+    if (!$("#quiz-material").files[0] && !$("#quiz-document").value) {
+      alert("Choose a photo or file, or pick one of your uploaded files.");
+      return;
+    }
   } else if (source === "lesson") {
     if (!$("#quiz-lesson").value) {
       alert("Create a lesson first, or let AI write the questions.");
@@ -2330,14 +2754,31 @@ $("#quiz-form").onsubmit = async (event) => {
     }
     payload.lesson_job_id = $("#quiz-lesson").value;
   } else {
-    payload.questions = [{ question: "Type your first question here", options: ["Option A", "Option B", "Option C", "Option D"], answer: 0, explanation: "" }];
+    payload.questions = [{ type: "choice", question: "Type your first question here", options: ["Option A", "Option B", "Option C", "Option D"], answer: 0, explanation: "" }];
   }
   const button = $("#submit-quiz");
   button.disabled = true;
-  button.querySelector("span").textContent = source === "topic" ? "Writing questions..." : "Making the quiz...";
+  button.querySelector("span").textContent = ["topic", "material"].includes(source) ? "Writing questions..." : "Making the quiz...";
   try {
-    const quiz = await api("/api/quizzes", { method: "POST", body: JSON.stringify(payload) });
+    let quiz;
+    if (source === "material") {
+      const form = new FormData();
+      if ($("#quiz-material").files[0]) form.append("file", $("#quiz-material").files[0]);
+      else form.append("document_id", $("#quiz-document").value);
+      form.append("title", payload.title);
+      form.append("count", String(payload.count));
+      form.append("level", $("#quiz-level").value);
+      form.append("language", $("#quiz-language").value.trim() || "English");
+      form.append("instructions", $("#quiz-instructions").value.trim());
+      form.append("types", quizTypes().join(","));
+      if (payload.class_id) form.append("class_id", payload.class_id);
+      quiz = await parseApiResponse(await fetch("/api/quizzes/from-material", { method: "POST", body: form }),
+        "/api/quizzes/from-material");
+    } else {
+      quiz = await api("/api/quizzes", { method: "POST", body: JSON.stringify(payload) });
+    }
     event.target.reset();
+    $("#quiz-material-label").textContent = "Photograph a textbook page, or choose a PDF or Word file";
     syncQuizSource();
     go(`#/quiz/${quiz.id}`);
   } catch (error) {
@@ -2348,36 +2789,77 @@ $("#quiz-form").onsubmit = async (event) => {
   }
 };
 
+const QUESTION_TYPES = { choice: "Multiple choice", true_false: "True or false", number: "Number answer" };
+
 function questionEditor(question, index) {
-  const options = question.options.map((option, optionIndex) => `<li class="option-row">
+  const kind = question.type || "choice";
+  const typePick = `<select class="question-type" aria-label="Question type">${Object.entries(QUESTION_TYPES)
+    .map(([value, label]) => `<option value="${value}" ${kind === value ? "selected" : ""}>${label}</option>`).join("")}</select>`;
+  let body;
+  if (kind === "number") {
+    body = `<div class="number-fields">
+      <label class="field">Correct answer <input class="number-value" inputmode="decimal" maxlength="30" value="${question.value ?? ""}" placeholder="e.g. 9.8"></label>
+      <label class="field"><span class="label-line">Allowed error <span class="optional">±</span></span><input class="number-tolerance" inputmode="decimal" maxlength="20" value="${question.tolerance || 0}"></label>
+      <label class="field"><span class="label-line">Unit <span class="optional">optional</span></span><input class="number-unit" maxlength="30" value="${escapeHtml(question.unit || "")}" placeholder="e.g. m/s²"></label>
+    </div><small class="field-hint">Students type a number. Answers within the allowed error count as right.</small>`;
+  } else {
+    const fixed = kind === "true_false";
+    const options = question.options.map((option, optionIndex) => `<li class="option-row">
       <label class="correct-pick" title="Correct answer"><input type="radio" name="answer-${index}" value="${optionIndex}" ${question.answer === optionIndex ? "checked" : ""}><span>${LETTERS[optionIndex]}</span></label>
       <input class="option-text" maxlength="300" value="${escapeHtml(option)}" aria-label="Option ${LETTERS[optionIndex]}">
-      <button class="icon-text" type="button" data-remove-option="${optionIndex}" aria-label="Remove option" ${question.options.length <= 2 ? "disabled" : ""}>×</button>
+      ${fixed ? "" : `<button class="icon-text" type="button" data-remove-option="${optionIndex}" aria-label="Remove option" ${question.options.length <= 2 ? "disabled" : ""}>×</button>`}
     </li>`).join("");
+    body = `<ol class="option-list">${options}</ol>
+    <div class="question-foot">
+      ${fixed ? "" : `<button class="text-button" type="button" data-add-option ${question.options.length >= 6 ? "disabled" : ""}>+ Option</button>`}
+      <small>Pick the letter of the correct answer.</small>
+    </div>`;
+  }
   return `<li class="question-card" data-index="${index}">
     <div class="question-top"><b>${index + 1}</b>
       <textarea class="question-text-input" maxlength="600" rows="2" aria-label="Question ${index + 1}">${escapeHtml(question.question)}</textarea>
-      <button class="text-button danger" type="button" data-remove-question>Remove</button></div>
-    <ol class="option-list">${options}</ol>
-    <div class="question-foot">
-      <button class="text-button" type="button" data-add-option ${question.options.length >= 6 ? "disabled" : ""}>+ Option</button>
-      <small>Pick the letter of the correct answer.</small>
-    </div>
-    <label class="field"><span class="label-line">Why it is right <span class="optional">shown after submitting</span></span>
+      <div class="question-side">${typePick}<button class="text-button danger" type="button" data-remove-question>Remove</button></div></div>
+    ${body}
+    <label class="field"><span class="label-line">Why it is right <span class="optional">shown after answering</span></span>
       <input class="explanation-input" maxlength="800" value="${escapeHtml(question.explanation || "")}"></label>
   </li>`;
 }
 
 function readQuestions() {
-  return [...$$("#quiz-questions .question-card")].map((card) => ({
-    question: card.querySelector(".question-text-input").value.trim(),
-    options: [...card.querySelectorAll(".option-text")].map((input) => input.value.trim()),
-    answer: Number(card.querySelector('input[type="radio"]:checked')?.value ?? -1),
-    explanation: card.querySelector(".explanation-input").value.trim(),
-  }));
+  return [...$$("#quiz-questions .question-card")].map((card) => {
+    const type = card.querySelector(".question-type").value;
+    const base = {
+      type,
+      question: card.querySelector(".question-text-input").value.trim(),
+      explanation: card.querySelector(".explanation-input").value.trim(),
+    };
+    if (type === "number") {
+      const raw = card.querySelector(".number-value").value.trim().replace(/,/g, "");
+      return {
+        ...base, options: [], answer: null,
+        value: raw === "" || Number.isNaN(Number(raw)) ? null : Number(raw),
+        tolerance: Math.abs(Number(card.querySelector(".number-tolerance").value.replace(/,/g, "")) || 0),
+        unit: card.querySelector(".number-unit").value.trim(),
+      };
+    }
+    return {
+      ...base,
+      options: [...card.querySelectorAll(".option-text")].map((input) => input.value.trim()),
+      answer: Number(card.querySelector('input[type="radio"]:checked')?.value ?? -1),
+    };
+  });
+}
+
+function retype(question, type) {
+  if (type === question.type) return question;
+  if (type === "number") return { ...question, type, options: [], answer: null, value: null, tolerance: 0, unit: "" };
+  if (type === "true_false") return { ...question, type, options: ["True", "False"], answer: 0 };
+  const options = question.type === "choice" ? question.options : ["", "", "", ""];
+  return { ...question, type, options, answer: 0 };
 }
 
 function drawQuestions(questions) {
+  state.quizEditTypes = questions.map((question) => question.type || "choice");
   $("#quiz-questions").innerHTML = questions.map(questionEditor).join("");
 }
 
@@ -2403,10 +2885,20 @@ $("#quiz-questions").addEventListener("click", (event) => {
   drawQuestions(questions);
 });
 $("#quiz-questions").addEventListener("input", () => { state.quizDirty = true; });
+$("#quiz-questions").addEventListener("change", (event) => {
+  const select = event.target.closest(".question-type");
+  if (!select) return;
+  const questions = readQuestions();
+  const index = Number(select.closest(".question-card").dataset.index);
+  const before = { ...questions[index], type: state.quizEditTypes?.[index] || "choice" };
+  questions[index] = retype(before, select.value);
+  state.quizDirty = true;
+  drawQuestions(questions);
+});
 $("#quiz-add-question").onclick = () => {
   const questions = readQuestions();
   if (questions.length >= 30) return alert("A quiz can have at most 30 questions.");
-  questions.push({ question: "", options: ["", "", "", ""], answer: 0, explanation: "" });
+  questions.push({ type: "choice", question: "", options: ["", "", "", ""], answer: 0, explanation: "" });
   state.quizDirty = true;
   drawQuestions(questions);
   $$("#quiz-questions .question-text-input")[questions.length - 1].focus();
@@ -2414,8 +2906,12 @@ $("#quiz-add-question").onclick = () => {
 
 function validateQuestions(questions) {
   for (const [index, question] of questions.entries()) {
-    const filled = question.options.filter(Boolean);
     if (!question.question) return `Question ${index + 1} has no text.`;
+    if (question.type === "number") {
+      if (question.value === null) return `Type the correct number for question ${index + 1}.`;
+      continue;
+    }
+    const filled = question.options.filter(Boolean);
     if (filled.length < 2 || filled.length !== question.options.length) return `Fill in or remove the empty options in question ${index + 1}.`;
     if (new Set(filled.map((option) => option.toLowerCase())).size !== filled.length) return `Question ${index + 1} has two identical options.`;
     if (!(question.answer >= 0)) return `Pick the correct answer for question ${index + 1}.`;
@@ -2453,18 +2949,24 @@ function renderQuizStats(quiz) {
     const most = Math.max(1, ...stat.counts);
     const percent = stat.percent_correct;
     const tone = percent === null ? "" : percent < 50 ? "low" : percent < 75 ? "mid" : "";
-    return `<li class="${tone}">
-      <div class="stat-head"><strong>${escapeHtml(stat.question)}</strong><b>${percent === null ? "–" : `${percent}%`}</b></div>
+    const head = `<div class="stat-head"><strong>${stat.question_html || escapeHtml(stat.question)}</strong><b>${percent === null ? "–" : `${percent}%`}</b></div>`;
+    if (stat.type === "number") {
+      const wrong = (stat.common_wrong_values || []).map(([value, count]) => `${escapeHtml(value)} (${count})`).join(", ");
+      return `<li class="${tone}">${head}
+        <p class="number-stat"><span class="right-answer">Answer: ${escapeHtml(stat.correct_text)}</span> · ${stat.correct} of ${stat.answered} right</p>
+        ${wrong && percent !== null && percent < 75 ? `<small>Common wrong answers: ${wrong}. Worth going over.</small>` : ""}</li>`;
+    }
+    return `<li class="${tone}">${head}
       <ul class="option-bars">${stat.options.map((option, index) => `<li class="${index === stat.answer ? "right" : index === stat.common_wrong ? "wrong" : ""}">
-        <span>${LETTERS[index]}. ${escapeHtml(option)}</span><span class="bar"><i style="width:${(100 * stat.counts[index]) / most}%"></i></span><b>${stat.counts[index]}</b></li>`).join("")}</ul>
+        <span>${LETTERS[index]}. ${(stat.options_html || [])[index] || escapeHtml(option)}</span><span class="bar"><i style="width:${(100 * stat.counts[index]) / most}%"></i></span><b>${stat.counts[index]}</b></li>`).join("")}</ul>
       ${stat.common_wrong !== null && percent !== null && percent < 75 ? `<small>Most common wrong answer: ${LETTERS[stat.common_wrong]}. Worth going over.</small>` : ""}
     </li>`;
   }).join("");
   $("#quiz-board").innerHTML = (quiz.responses || []).length ? quiz.responses.map((response, index) => `<li>
       <b>${index + 1}</b>
       <span><strong>${hide ? `Student ${index + 1}` : escapeHtml(response.name)}</strong><small>${hide ? "" : escapeHtml(response.roll_number || response.email || "")}</small></span>
-      <span class="board-score">${response.score} / ${response.total}</span>
-      <small>${formatSeconds(response.seconds_taken)}</small></li>`).join("")
+      <span class="board-score">${quiz.mode === "live" ? `${response.points} pts` : `${response.score} / ${response.total}`}</span>
+      <small>${quiz.mode === "live" ? `${response.score} / ${response.total} right` : formatSeconds(response.seconds_taken)}</small></li>`).join("")
     : '<li class="empty"><span>Answers appear here as students submit.</span></li>';
 }
 
@@ -2476,10 +2978,18 @@ function renderQuiz(quiz) {
   $("#quiz-meta").textContent = [
     `${quiz.questions.length} questions`, quiz.language !== "English" ? quiz.language : "", `code ${quiz.code}`, formatDate(quiz.created_at),
   ].filter(Boolean).join(" · ");
+  const seconds = [10, 20, 30, 45, 60, 90].map((value) => `<option value="${value}" ${value === (quiz.seconds_per_question || 20) ? "selected" : ""}>${value} s a question</option>`).join("");
+  const live = quiz.mode === "live";
   const actions = {
-    draft: '<button class="primary-button inline" data-quiz="open">Open the quiz →</button><button class="secondary-button" data-quiz="delete">Delete</button>',
-    open: '<button class="primary-button inline danger-fill" data-quiz="close">Close the quiz</button>',
-    closed: '<button class="secondary-button" data-quiz="open">Reopen</button><button class="secondary-button" data-quiz="restart">Clear answers and edit</button><button class="secondary-button" data-quiz="delete">Delete</button>',
+    draft: `<button class="primary-button inline" data-quiz="game">▶ Play as a class game</button>
+      <select id="quiz-seconds" class="compact-select" aria-label="Time for each question">${seconds}</select>
+      <button class="secondary-button" data-quiz="open">Open self-paced</button><button class="secondary-button" data-quiz="delete">Delete</button>`,
+    open: live
+      ? '<button class="primary-button inline" data-quiz="screen">Show the game screen</button><button class="secondary-button" data-quiz="end">End the game</button>'
+      : '<button class="primary-button inline danger-fill" data-quiz="close">Close the quiz</button>',
+    closed: live
+      ? '<button class="secondary-button" data-quiz="screen">Show the podium</button><button class="secondary-button" data-quiz="restart">Clear answers and edit</button><button class="secondary-button" data-quiz="delete">Delete</button>'
+      : '<button class="secondary-button" data-quiz="open">Reopen</button><button class="secondary-button" data-quiz="restart">Clear answers and edit</button><button class="secondary-button" data-quiz="delete">Delete</button>',
   };
   $("#quiz-actions").innerHTML = actions[quiz.status] || "";
   const draft = quiz.status === "draft";
@@ -2491,7 +3001,7 @@ function renderQuiz(quiz) {
       $("#quiz-shuffle").checked = quiz.shuffle;
       drawQuestions(quiz.questions);
     }
-    setNotice("#quiz-message", "Check the questions, then open the quiz. Students can't see it until you do.");
+    setNotice("#quiz-message", "Check the questions, then start. Play it as a game on the projector, or open it for students to answer at their own pace.");
     return;
   }
   $("#quiz-url").textContent = quiz.play_url;
@@ -2500,9 +3010,10 @@ function renderQuiz(quiz) {
   if (!$("#quiz-qr").src.endsWith(qr)) $("#quiz-qr").src = qr;
   $("#quiz-csv").href = `/api/quizzes/${encodeURIComponent(quiz.id)}/results.csv`;
   $("#quiz-stage").classList.toggle("closed", quiz.status === "closed");
-  setNotice("#quiz-message", quiz.status === "open"
-    ? "The quiz is open. Results update every few seconds."
-    : "The quiz is closed. New answers are not accepted.", quiz.status === "open" ? "" : "warning");
+  setNotice("#quiz-message", live
+    ? quiz.status === "open" ? "The game is running. Use the game screen to move through the questions." : "The game has finished. Here is how the class did."
+    : quiz.status === "open" ? "The quiz is open. Results update every few seconds." : "The quiz is closed. New answers are not accepted.",
+    quiz.status === "open" ? "" : "warning");
   renderQuizStats(quiz);
 }
 
@@ -2538,7 +3049,21 @@ $("#quiz-actions").addEventListener("click", async (event) => {
       return;
     }
     if (action === "restart" && !confirm("Clear every answer and go back to editing? Download the results first if you need them.")) return;
-    if (action === "open" && quiz.status === "draft" && state.quizDirty) await saveQuiz();
+    if ((action === "open" || action === "game") && quiz.status === "draft" && state.quizDirty) await saveQuiz();
+    if (action === "game") {
+      await api(`/api/quizzes/${quiz.id}/live/start`, { method: "POST", body: JSON.stringify({ seconds: +($("#quiz-seconds")?.value || 20) }) });
+      state.quizDirty = false;
+      openGameHost(quiz.id);
+      return;
+    }
+    if (action === "screen") return openGameHost(quiz.id);
+    if (action === "end") {
+      if (!confirm("End the game now and show the podium?")) return;
+      await api(`/api/quizzes/${quiz.id}/live/end`, { method: "POST" });
+      state.pollToken += 1;
+      openQuiz(quiz.id);
+      return;
+    }
     await api(`/api/quizzes/${quiz.id}/${action}`, { method: "POST" });
     state.quizDirty = false;
     state.pollToken += 1;
@@ -2549,6 +3074,148 @@ $("#quiz-actions").addEventListener("click", async (event) => {
 });
 
 $("#quiz-hide-names").addEventListener("change", () => state.quiz && renderQuizStats(state.quiz));
+
+// ---------------------------------------------------------------------------
+// Game screen (projector): lobby -> question -> reveal -> ... -> podium
+// ---------------------------------------------------------------------------
+
+const GAME_SHAPES = ["▲", "◆", "●", "■", "★", "⬟"];
+const host = { quizId: "", timer: 0, view: null, key: "", deadline: 0, busy: false };
+
+function openGameHost(quizId) {
+  host.quizId = quizId;
+  host.key = "";
+  $("#game-host").classList.remove("hidden");
+  $("#game-host").requestFullscreen?.().catch(() => {});
+  pollGameHost();
+}
+
+function closeGameHost() {
+  clearTimeout(host.timer);
+  host.timer = 0;
+  host.quizId = "";
+  $("#game-host").classList.add("hidden");
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  if (state.quiz) { state.pollToken += 1; openQuiz(state.quiz.id); }
+}
+
+async function pollGameHost() {
+  clearTimeout(host.timer);
+  if (!host.quizId) return;
+  try {
+    const view = await api(`/api/quizzes/${encodeURIComponent(host.quizId)}/live`);
+    renderGameHost(view);
+    // Everyone has answered, or time ran out: show the answer by itself.
+    if (view.phase === "question" && !host.busy && (view.seconds_left <= 0 || (view.players && view.answered >= view.players))) {
+      await gameStep("reveal");
+      return;
+    }
+  } catch (error) {
+    $("#game-status").textContent = error.message;
+  }
+  host.timer = setTimeout(pollGameHost, host.view?.phase === "podium" ? 5000 : 1000);
+}
+
+async function gameStep(step) {
+  if (host.busy) return;
+  host.busy = true;
+  try {
+    renderGameHost(await api(`/api/quizzes/${encodeURIComponent(host.quizId)}/live/${step}`, { method: "POST" }));
+  } catch (error) {
+    $("#game-status").textContent = error.message;
+  } finally {
+    host.busy = false;
+  }
+  host.timer = setTimeout(pollGameHost, 1000);
+}
+
+function hostTiles(question, reveal) {
+  if (question.type === "number") {
+    return reveal
+      ? `<div class="host-number"><span>Answer</span><strong>${reveal.correct_html || escapeHtml(reveal.correct_text)}</strong>
+          <small>${reveal.right} right · ${reveal.wrong} wrong</small></div>`
+      : `<div class="host-number waiting"><span>Type the answer on your phone${question.unit ? ` (in ${escapeHtml(question.unit)})` : ""}</span></div>`;
+  }
+  const most = reveal ? Math.max(1, ...reveal.counts) : 1;
+  return `<div class="host-tiles n${question.options.length}">${question.options.map((option) => {
+    const right = reveal && option.index === reveal.answer;
+    const faded = reveal && !right;
+    const count = reveal ? reveal.counts[option.index] || 0 : 0;
+    return `<div class="host-tile c${option.index % 6} ${right ? "right" : ""} ${faded ? "faded" : ""}">
+      <span class="shape" aria-hidden="true">${GAME_SHAPES[option.index % 6]}</span>
+      <span class="text">${option.html || escapeHtml(option.text)}</span>
+      ${reveal ? `<span class="count"><i style="height:${(100 * count) / most}%"></i><b>${count}</b></span>` : ""}
+      ${right ? '<span class="tick">✓</span>' : ""}</div>`;
+  }).join("")}</div>`;
+}
+
+function renderGameHost(view) {
+  host.view = view;
+  host.deadline = Date.now() + (view.seconds_left || 0) * 1000;
+  $("#game-title").textContent = view.title;
+  $("#game-progress").textContent = view.index >= 0 && view.phase !== "lobby" ? `Question ${Math.min(view.index + 1, view.total)} of ${view.total}` : `${view.total} questions`;
+  const next = $("#game-next");
+  next.textContent = { lobby: view.players ? "Start ▶" : "Waiting for players...", question: "Show the answer", reveal: view.index + 1 >= view.total ? "Show the podium 🏆" : "Next question ▶", podium: "Close" }[view.phase] || "Next";
+  next.disabled = view.phase === "lobby" && !view.players;
+  $("#game-end").classList.toggle("hidden", view.phase === "podium" || view.phase === "lobby");
+  $("#game-status").textContent = view.phase === "question" ? `${view.answered || 0} of ${view.players} answered`
+    : `${view.players} player${view.players === 1 ? "" : "s"}`;
+  const key = `${view.phase}:${view.index}:${view.phase === "lobby" ? view.players : ""}`;
+  if (key === host.key && view.phase === "question") { updateHostClock(); return; }
+  host.key = key;
+  const body = $("#game-body");
+  if (view.phase === "lobby") {
+    const qr = `/api/quizzes/${encodeURIComponent(view.id)}/qr.png?v=${view.code}`;
+    body.innerHTML = `<div class="host-lobby">
+      <div class="host-join"><img class="qr" src="${qr}" alt="QR code to join">
+        <div><span>Scan, or go to</span><strong class="host-url">${escapeHtml(view.play_url)}</strong>
+          <span>Game code</span><strong class="host-code">${escapeHtml(view.code)}</strong></div></div>
+      <div class="host-players"><b>${view.players}</b> joined
+        <div class="host-names">${view.names.map((name) => `<span>${escapeHtml(name)}</span>`).join("")}</div></div></div>`;
+  } else if (view.phase === "question" && view.question) {
+    body.innerHTML = `<div class="host-question"><span class="host-clock" id="host-clock"></span>
+      <h2>${view.question.question_html || escapeHtml(view.question.question)}</h2></div>${hostTiles(view.question, null)}`;
+    updateHostClock();
+  } else if (view.phase === "reveal" && view.question) {
+    const board = view.leaderboard.slice(0, 5).map((row) => `<li><b>${row.rank}</b><span>${escapeHtml(row.name)}</span><strong>${row.points}</strong></li>`).join("");
+    body.innerHTML = `<div class="host-question small"><h2>${view.question.question_html || escapeHtml(view.question.question)}</h2></div>
+      <div class="host-reveal">${hostTiles(view.question, view.reveal)}
+        <aside class="host-board"><h3>Leaderboard</h3><ol>${board || "<li>No answers yet</li>"}</ol></aside></div>
+      ${view.reveal?.explanation_html ? `<p class="host-why">${view.reveal.explanation_html}</p>` : ""}`;
+  } else if (view.phase === "podium") {
+    const [first, second, third] = view.leaderboard;
+    const step = (row, place) => row ? `<div class="podium-step p${place}"><span class="podium-name">${escapeHtml(row.name)}</span>
+      <span class="podium-points">${row.points} pts</span><div class="podium-block">${place}</div></div>` : `<div class="podium-step p${place} empty"></div>`;
+    const rest = view.leaderboard.slice(3, 10).map((row) => `<li><b>${row.rank}</b><span>${escapeHtml(row.name)}</span><strong>${row.points}</strong></li>`).join("");
+    body.innerHTML = `<div class="host-podium"><h2>🏆 Well played!</h2><div class="podium">${step(second, 2)}${step(first, 1)}${step(third, 3)}</div>
+      ${rest ? `<ol class="host-rest" start="4">${rest}</ol>` : ""}</div>`;
+  }
+}
+
+function updateHostClock() {
+  const clock = $("#host-clock");
+  if (!clock) return;
+  const left = Math.max(0, Math.ceil((host.deadline - Date.now()) / 1000));
+  clock.textContent = left;
+  clock.classList.toggle("low", left <= 5);
+}
+setInterval(updateHostClock, 250);
+
+$("#game-next").onclick = () => {
+  const phase = host.view?.phase;
+  if (phase === "podium") return closeGameHost();
+  gameStep(phase === "question" ? "reveal" : "next");
+};
+$("#game-end").onclick = () => confirm("End the game now and show the podium?") && gameStep("end");
+$("#game-exit").onclick = closeGameHost;
+document.addEventListener("keydown", (event) => {
+  if ($("#game-host").classList.contains("hidden")) return;
+  if (event.key === "Escape") closeGameHost();
+  if ((event.key === " " || event.key === "Enter" || event.key === "ArrowRight") && !$("#game-next").disabled) {
+    event.preventDefault();
+    $("#game-next").click();
+  }
+});
 $("#quiz-fullscreen").onclick = () => showQrOverlay($("#quiz-qr").src, state.quiz.code, state.quiz.play_url);
 
 function addLessonActions(job) {
@@ -2597,3 +3264,320 @@ syncQuickPicks();
 syncVideoControls();
 restoreLanguage();
 boot();
+
+// ---------------------------------------------------------------------------
+// Account, consent and privacy (Phase 7)
+// ---------------------------------------------------------------------------
+
+state.account = null;
+
+async function checkAccount() {
+  try {
+    state.account = await api("/api/account");
+  } catch (_) {
+    return;
+  }
+  $$(".admin-only").forEach((item) => item.classList.toggle("hidden", !state.account.is_admin));
+  const consent = state.account.consent || {};
+  const needed = !consent.privacy_accepted || consent.needs_age_check;
+  $("#consent-age").classList.toggle("hidden", !consent.needs_age_check);
+  $("#consent-dialog").classList.toggle("hidden", !needed);
+}
+
+$$('input[name="consent-adult"]').forEach((input) => input.addEventListener("change", () => {
+  $("#consent-guardian").classList.toggle("hidden", input.value !== "no" || !input.checked);
+}));
+
+$("#consent-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const adult = $('input[name="consent-adult"]:checked')?.value;
+  const needsAge = !$("#consent-age").classList.contains("hidden");
+  const error = $("#consent-error");
+  error.classList.add("hidden");
+  if (needsAge && !adult) {
+    error.textContent = "Please tell us whether you are 18 or older.";
+    error.classList.remove("hidden");
+    return;
+  }
+  try {
+    await api("/api/account/consent", {
+      method: "POST",
+      body: JSON.stringify({
+        privacy_notice: $("#consent-privacy").checked,
+        is_adult: needsAge ? adult === "yes" : null,
+        guardian_name: $("#guardian-name").value.trim(),
+        guardian_email: $("#guardian-email").value.trim(),
+        guardian_agrees: $("#guardian-agrees").checked,
+      }),
+    });
+    $("#consent-dialog").classList.add("hidden");
+  } catch (err) {
+    error.textContent = err.message;
+    error.classList.remove("hidden");
+  }
+};
+
+async function refreshAccount() {
+  let account;
+  try {
+    account = await api("/api/account");
+  } catch (error) {
+    $("#usage-list").innerHTML = `<li class="empty">${escapeHtml(error.message)}</li>`;
+    return;
+  }
+  state.account = account;
+  const usage = account.usage || {};
+  $("#usage-note").textContent = `Since ${new Date(usage.period_start).toLocaleDateString()}. Shown for your information only; nothing is limited.`;
+  $("#usage-list").innerHTML = (usage.items || []).map((item) => `
+    <li><span>${escapeHtml(item.label)}</span><b>${item.used}</b></li>`).join("");
+  const contact = $("#privacy-contact");
+  if (account.privacy_contact) {
+    contact.href = `mailto:${account.privacy_contact}`;
+    contact.textContent = account.privacy_contact;
+  }
+}
+
+$("#export-data").onclick = async () => {
+  const button = $("#export-data");
+  button.disabled = true;
+  button.textContent = "Preparing your download...";
+  try {
+    const response = await fetch("/api/account/export");
+    if (!response.ok) await parseApiResponse(response, "/api/account/export");
+    const blob = await response.blob();
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `my-data-${new Date().toISOString().slice(0, 10)}.zip`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Download my data";
+  }
+};
+
+$("#delete-account").onclick = async () => {
+  const typed = prompt("This erases your account, your uploads and everything made from them. It cannot be undone.\n\nType DELETE to confirm.");
+  if (!typed) return;
+  try {
+    const response = await fetch("/api/account/delete", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: typed }),
+    });
+    if (!response.ok) await parseApiResponse(response, "/api/account/delete");
+    alert("Your account has been deleted.");
+    location.href = "/login";
+  } catch (error) {
+    alert(error.message);
+  }
+};
+
+async function refreshAdmin() {
+  const body = $("#admin-body");
+  try {
+    const data = await api("/api/admin/overview");
+    const rows = (items, columns) => items.length
+      ? `<table class="simple-table"><thead><tr>${columns.map(([, label]) => `<th>${label}</th>`).join("")}</tr></thead>
+         <tbody>${items.map((item) => `<tr>${columns.map(([key]) => `<td>${escapeHtml(String(item[key] ?? ""))}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+      : '<p class="empty">Nothing yet.</p>';
+    body.innerHTML = `
+      <div class="counts panel"><div><strong>${data.users}</strong><small>Users</small></div>
+        <div><strong>${data.institutions}</strong><small>Institutions</small></div></div>
+      <div class="panel"><h3>Jobs</h3>${rows(data.jobs_7_days, [["type", "Type"], ["status", "Status"], ["count", "Count"]])}</div>
+      <div class="panel"><h3>Use</h3>${rows(data.usage_7_days, [["kind", "Kind"], ["units", "Count"]])}</div>
+      <div class="panel"><h3>Recent failures</h3>${rows(data.recent_failures, [["when", "When"], ["type", "Type"], ["tenant", "Institution"], ["error", "Error"]])}</div>`;
+  } catch (error) {
+    body.innerHTML = `<p class="empty">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 3D models (Phase 6)
+// ---------------------------------------------------------------------------
+
+const models = { viewer: null, current: null, lastPick: null, module: null };
+
+async function viewerModule() {
+  if (!models.module) models.module = await import("/static/viewer3d.js?v=20261215");
+  return models.module;
+}
+
+async function refreshModels() {
+  try {
+    const [capabilities, list] = await Promise.all([api("/api/models/capabilities"), api("/api/models")]);
+    $("#model-max-mb").textContent = capabilities.max_mb;
+    $("#model-photo-form").classList.toggle("hidden", !capabilities.photo_to_3d);
+    $("#model-list").innerHTML = list.length ? list.map((model) => `
+      <div class="doc-row">
+        <div><strong>${escapeHtml(model.title)}</strong>
+          <small>${escapeHtml(model.format.toUpperCase())} · ${formatSize(model.size_bytes)}${model.source === "photo" ? " · from a photo" : ""}</small></div>
+        <div class="row-actions">
+          <button class="secondary-button" type="button" data-open-model="${escapeHtml(model.id)}">Open</button>
+          <button class="text-button" type="button" data-delete-model="${escapeHtml(model.id)}">Delete</button>
+        </div>
+      </div>`).join("") : '<p class="empty">No models yet. Upload a GLB, STL or OBJ file.</p>';
+    state.models = list;
+    $$("[data-open-model]").forEach((button) => { button.onclick = () => openModel(button.dataset.openModel); });
+    $$("[data-delete-model]").forEach((button) => {
+      button.onclick = async () => {
+        if (!confirm("Delete this model?")) return;
+        await api(`/api/models/${button.dataset.deleteModel}`, { method: "DELETE" });
+        if (models.current === button.dataset.deleteModel) closeModel();
+        refreshModels();
+      };
+    });
+  } catch (error) {
+    $("#model-list").innerHTML = `<p class="empty">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function closeModel() {
+  if (models.viewer) models.viewer.dispose();
+  models.viewer = null;
+  models.current = null;
+  $("#model-viewer-panel").classList.add("hidden");
+}
+
+async function openModel(id) {
+  const model = (state.models || []).find((item) => item.id === id);
+  if (!model) return;
+  closeModel();
+  models.current = id;
+  $("#model-viewer-panel").classList.remove("hidden");
+  $("#model-title").textContent = model.title;
+  $("#model-answer").classList.add("hidden");
+  $("#model-explode").value = 0;
+  $("#model-wire").checked = false;
+  setAskMode(false);
+  const hover = $("#model-hover");
+  const { createViewer } = await viewerModule();
+  models.viewer = createViewer($("#model-canvas"), {
+    onHover: (name, onPart) => {
+      hover.textContent = name;
+      hover.classList.toggle("hidden", !(onPart && name));
+    },
+    onSelect: (name) => { $("#model-hint").textContent = name ? `Selected: ${name}` : "Part selected."; },
+    onPick: (pick) => { models.lastPick = pick; askAboutPart(""); },
+  });
+  try {
+    const info = await models.viewer.load(`/api/models/${id}/file`, model.format);
+    $("#model-parts").textContent = info.meshes > 1 ? `${info.meshes} parts` : "1 piece";
+    $("#model-explode").disabled = info.meshes < 2;
+  } catch (error) {
+    $("#model-canvas").innerHTML = `<p class="empty">${escapeHtml(error.message || "This model could not be shown.")}</p>`;
+  }
+  $("#model-viewer-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function setAskMode(on) {
+  const toggle = $("#model-ask-toggle");
+  toggle.setAttribute("aria-pressed", on ? "true" : "false");
+  toggle.classList.toggle("active", on);
+  if (models.viewer) models.viewer.setAskMode(on);
+  $("#model-hint").textContent = on ? "Click the spot you want explained." :
+    "Drag to turn · scroll or pinch to zoom · right-drag to move. Click a part to select it.";
+}
+
+$("#model-ask-toggle").onclick = () => setAskMode($("#model-ask-toggle").getAttribute("aria-pressed") !== "true");
+
+document.querySelector(".viewer-toolbar").addEventListener("click", (event) => {
+  const action = event.target.closest("[data-model]")?.dataset.model;
+  const viewer = models.viewer;
+  if (!action || !viewer) return;
+  if (action === "left") viewer.turn(-20);
+  if (action === "right") viewer.turn(20);
+  if (action === "in") viewer.zoom(0.8);
+  if (action === "out") viewer.zoom(1.25);
+  if (action === "reset") { viewer.reset(); $("#model-explode").value = 0; }
+  if (action === "isolate" && !viewer.isolate()) $("#model-hint").textContent = "Click a part first, then show it alone.";
+  if (action === "all") viewer.showAll();
+});
+$("#model-explode").oninput = (event) => models.viewer && models.viewer.setExplode(Number(event.target.value));
+$("#model-wire").onchange = (event) => models.viewer && models.viewer.setWireframe(event.target.checked);
+
+async function askAboutPart(question) {
+  if (!models.lastPick || !models.current) return;
+  const panel = $("#model-answer");
+  panel.classList.remove("hidden");
+  $("#answer-part").textContent = "Looking...";
+  $("#answer-text").textContent = "";
+  $("#answer-facts").innerHTML = "";
+  $("#answer-confidence").textContent = "";
+  try {
+    const answer = await api(`/api/models/${models.current}/ask`, {
+      method: "POST",
+      body: JSON.stringify({
+        image: models.lastPick.image,
+        part_hint: models.lastPick.partHint || "",
+        question,
+        language: $("#model-language").value || "English",
+      }),
+    });
+    $("#answer-part").textContent = answer.part_name;
+    $("#answer-text").textContent = answer.explanation;
+    $("#answer-facts").innerHTML = listItems(answer.facts || []);
+    $("#answer-confidence").textContent = answer.confidence === "low" ? "Not sure" : "";
+  } catch (error) {
+    $("#answer-part").textContent = "Could not explain this spot";
+    $("#answer-text").textContent = error.message;
+  }
+}
+
+$("#model-question-form").onsubmit = (event) => {
+  event.preventDefault();
+  askAboutPart($("#model-question").value.trim());
+};
+
+$("#model-file").onchange = () => {
+  const file = $("#model-file").files[0];
+  $("#model-file-label").textContent = file ? file.name : "Choose a 3D file";
+};
+
+$("#model-upload-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const file = $("#model-file").files[0];
+  if (!file) { alert("Choose a .glb, .stl or .obj file first."); return; }
+  const button = $("#model-upload-button");
+  button.disabled = true;
+  button.textContent = "Uploading...";
+  try {
+    const data = new FormData();
+    data.append("file", file);
+    const model = await parseApiResponse(await fetch("/api/models", { method: "POST", body: data }), "/api/models");
+    event.target.reset();
+    $("#model-file-label").textContent = "Choose a 3D file";
+    await refreshModels();
+    openModel(model.id);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Upload model";
+  }
+};
+
+$("#model-photo-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const photo = $("#model-photo").files[0];
+  if (!photo) { alert("Choose a photo first."); return; }
+  const button = $("#model-photo-button");
+  button.disabled = true;
+  button.textContent = "Making the model (up to a minute)...";
+  try {
+    const data = new FormData();
+    data.append("photo", photo);
+    data.append("title", $("#model-photo-title").value.trim());
+    const model = await parseApiResponse(await fetch("/api/models/from-photo", { method: "POST", body: data }),
+      "/api/models/from-photo");
+    event.target.reset();
+    await refreshModels();
+    openModel(model.id);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Make 3D model";
+  }
+};
+

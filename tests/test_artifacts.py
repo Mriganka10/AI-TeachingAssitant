@@ -126,7 +126,11 @@ def test_teacher_reference_details_stay_out_of_student_presentation(tmp_path: Pa
     result["quality_notes"]["review_priorities"] = ["PRIVATE REVIEW PRIORITY"]
     paths = create_artifacts(result, agent_type="teaching", output_dir=tmp_path)
     by_suffix = {path.suffix: path for path in paths}
-    docx_text = "\n".join(p.text for p in Document(by_suffix[".docx"]).paragraphs)
+    document = Document(by_suffix[".docx"])
+    # Notes and answers sit in shaded boxes (one-cell tables), so table text is read too.
+    docx_text = "\n".join(p.text for p in document.paragraphs) + "\n".join(
+        cell.text for table in document.tables for row in table.rows for cell in row.cells
+    )
     pdf_text = "\n".join(p.extract_text() or "" for p in PdfReader(by_suffix[".pdf"]).pages)
     deck = Presentation(by_suffix[".pptx"])
     slide_text = "\n".join(
@@ -369,7 +373,7 @@ def test_teacher_reference_is_labelled_and_keeps_full_answer_keys(tmp_path: Path
     assert "TEACHER'S GUIDE" in document.sections[0].header.paragraphs[0].text
     assert "TEACHER'S GUIDE" in pdf_text
     for teacher_text in (docx_text, pdf_text):
-        assert "Answer key and rationale" in teacher_text
+        assert "answer key and rationale" in teacher_text.casefold()  # labels may print in capitals
         assert "Assesses: Objective LO2" in teacher_text
         assert "PRIVATE VIVA ANSWER" in teacher_text
         assert "Bloom's Taxonomy Mapping" in teacher_text
@@ -504,6 +508,7 @@ def test_section_diagram_is_drawn_and_old_results_still_render(tmp_path: Path) -
     # Results saved before the diagram field existed fall back to an illustrated key-ideas list.
     for section in result["lecture_sections"]:
         section["content"].pop("diagram")
+        section["content"].pop("figure", None)  # older results have neither field
     deck = Presentation(next(p for p in create_artifacts(result, agent_type="teaching",
                                                          output_dir=tmp_path / "old")
                              if p.suffix == ".pptx"))

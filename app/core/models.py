@@ -181,6 +181,11 @@ class Quiz(Base):
     status: Mapped[str] = mapped_column(String(20), index=True, default="draft")
     code: Mapped[str] = mapped_column(String(12), unique=True, index=True)
     shuffle: Mapped[bool] = mapped_column(Boolean, default=True)
+    # "self": students answer at their own pace. "live": the teacher runs it as a game on the
+    # projector, one question at a time; `live` holds the game's state (see classroom.py).
+    mode: Mapped[str] = mapped_column(String(10), default="self")
+    seconds_per_question: Mapped[int] = mapped_column(Integer, default=20)
+    live: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -198,6 +203,7 @@ class QuizResponse(Base):
     answers: Mapped[list] = mapped_column(JSON, default=list)
     score: Mapped[int] = mapped_column(Integer, default=0)
     total: Mapped[int] = mapped_column(Integer, default=0)
+    points: Mapped[int] = mapped_column(Integer, default=0)  # game points (live mode)
     seconds_taken: Mapped[int | None] = mapped_column(Integer)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
 
@@ -216,6 +222,9 @@ class Assignment(Base):
     rubric: Mapped[str] = mapped_column(Text, default="")
     max_marks: Mapped[int] = mapped_column(Integer, default=10)
     language: Mapped[str] = mapped_column(String(40), default="English")
+    # A whole question paper: [{number, question, marks, model_answer, rubric}]. Empty for a
+    # single question (then question / model_answer / rubric / max_marks are used).
+    paper: Mapped[list | None] = mapped_column(JSON)
     accepting: Mapped[bool] = mapped_column(Boolean, default=True)
     grades_released: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
@@ -233,3 +242,34 @@ class Submission(Base):
     grade: Mapped[dict | None] = mapped_column(JSON)
     graded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: usage counts and consent
+# ---------------------------------------------------------------------------
+
+
+class UsageEvent(Base):
+    """One action (a lesson, a video, a paper review...). Counted per institution; nothing is limited."""
+
+    __tablename__ = "usage_events"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(100), index=True)
+    user_email: Mapped[str] = mapped_column(String(254), index=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    units: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, index=True)
+
+
+class Consent(Base):
+    """A recorded consent: the privacy notice, or a guardian's consent for a learner under 18."""
+
+    __tablename__ = "consents"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_email: Mapped[str] = mapped_column(String(254), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(100), index=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    version: Mapped[str] = mapped_column(String(20))
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

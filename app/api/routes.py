@@ -1,3 +1,5 @@
+import json
+import logging
 import mimetypes
 import tempfile
 from datetime import UTC, datetime
@@ -23,10 +25,9 @@ from app.agents.manuscript import Manuscript, parse_manuscript
 from app.agents.prompts import RESEARCH_SYSTEM, TEACHING_SYSTEM
 from app.agents.retrieval import retrieve_context
 from app.agents.revision import build_revision
-from app.artifacts.generator import create_artifacts
+from app.artifacts.generator import FIGURES_DIR, create_artifacts, figure_manifest
 from app.artifacts.video import create_teaching_video
 from app.core.audit import audit
-from app.core.user_messages import public_message
 from app.core.auth import CurrentUser, auth_service, current_user, is_student, portal_cookie_name
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
@@ -35,16 +36,23 @@ from app.core.job_queue import enqueue_agent_job
 from app.core.languages import normalize_language
 from app.core.models import AgentJob, Artifact, SourceDocument, new_id
 from app.core.storage import checksum, storage
+from app.core.subjects import detect_subject
+from app.core.subjects import guidance as subject_guidance
+from app.core.usage import JOB_KINDS, record_usage
+from app.core.user_messages import public_message
 from app.schemas import (
-    PortalSwitch,
     ExplainerLength,
     ExplainerMode,
+    MathsQuestion,
     OTPRequest,
     OTPVerify,
+    PortalSwitch,
+    PracticeAnswer,
     ResearchRequest,
     TeachingRequest,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 # Each workspace has its own tools. A staff account can use both, one workspace at a time.
@@ -511,27 +519,122 @@ async def equation_agent(
     return _enqueue_agent("equation", payload, background_tasks, request, user, db)
 
 
+def _my_maths(db: Session, job_id: str, user: CurrentUser) -> AgentJob:
+    """A finished maths explanation that this person asked for."""
+    require_teaching_or_student(user)
+    job = db.scalar(select(AgentJob).where(AgentJob.id == job_id, AgentJob.tenant_id == user.tenant_id,
+                                           AgentJob.agent_type == "equation", AgentJob.created_by == user.email))
+    if not job or job.status != "completed" or not job.result_payload:
+        raise HTTPException(status_code=404, detail="Maths explanation not found.")
+    return job
+
+
+@router.post("/maths/{job_id}/ask")
+def maths_follow_up(job_id: str, body: MathsQuestion, user: CurrentUser = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    """"I don't understand step 3": a simpler explanation of just that part. Kept with the solution."""
+    from app.agents.equation import follow_up
+    from app.agents.structured import StructuredCallError
+
+    job = _my_maths(db, job_id, user)
+    result = dict(job.result_payload)
+    earlier = list(result.get("followups") or [])
+    if len(earlier) >= 20:
+        raise HTTPException(status_code=429, detail="This solution has had 20 questions. Start a new photo to ask more.")
+    try:
+        reply = follow_up(result, question=body.question.strip(), step=body.step,
+                          language=result.get("language", "English"))
+    except StructuredCallError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    entry = {"question": body.question.strip(), "step": body.step, **reply,
+             "asked_at": datetime.now(UTC).isoformat()}
+    job.result_payload = {**result, "followups": [*earlier, entry]}
+    db.commit()
+    record_usage(db, user, "maths")
+    return entry
+
+
+@router.post("/maths/{job_id}/practice/{index}")
+def maths_practice(job_id: str, index: int, body: PracticeAnswer, user: CurrentUser = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    """Check a student's answer to one of the practice problems, with a hint if it is wrong."""
+    from app.agents.equation import check_practice
+    from app.agents.structured import StructuredCallError
+
+    job = _my_maths(db, job_id, user)
+    result = dict(job.result_payload)
+    practice = result.get("practice") or []
+    if not 0 <= index < len(practice):
+        raise HTTPException(status_code=404, detail="Practice problem not found.")
+    try:
+        verdict = check_practice(practice[index], body.answer, language=result.get("language", "English"))
+    except StructuredCallError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    attempts = dict(result.get("practice_attempts") or {})
+    attempts[str(index)] = {"answer": body.answer.strip(), **verdict}
+    job.result_payload = {**result, "practice_attempts": attempts}
+    db.commit()
+    return attempts[str(index)]
+
+
 @router.post("/agents/grading")
 async def grading_agent(
     background_tasks: BackgroundTasks,
     request: Request,
-    question: str = Form(..., min_length=1, max_length=8000),
+    question: str = Form("", max_length=8000),
     title: str = Form("", max_length=300),
     model_answer: str = Form("", max_length=8000),
     rubric: str = Form("", max_length=8000),
     max_marks: int = Form(10, ge=1, le=1000),
     language: str = Form("English", max_length=40),
+    paper: str = Form("", max_length=200_000),
+    scan: bool = Form(False),
+    pages_per_student: int = Form(0, ge=0, le=60),
     files: list[UploadFile] = File(...),
     user: CurrentUser = Depends(teacher_user),
     db: Session = Depends(get_db),
 ):
-    """Mark a pile of answer sheets: one file per student, or several pages named
-    "Asha page 1.jpg", "Asha page 2.jpg"... which are joined into one answer."""
-    from app.agents.grading import ANSWER_SUFFIXES, student_name_from_file
+    """Mark a pile of answer sheets against one question or a whole question paper.
 
+    Answers come one file per student (several pages named "Asha page 1.jpg", "Asha page 2.jpg"...
+    are joined into one answer), or with scan=true as one scanned PDF of the whole class, which is
+    split into students by the name on each script's first page (or every N pages)."""
+    from app.agents.grading import (
+        ANSWER_SUFFIXES,
+        normalize_paper,
+        paper_total,
+        student_name_from_file,
+    )
+
+    try:
+        raw_paper = json.loads(paper) if paper.strip() else []
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="The question paper could not be read.") from exc
+    questions = normalize_paper(raw_paper if isinstance(raw_paper, list) else [], question=question,
+                                model_answer=model_answer, rubric=rubric, max_marks=max_marks)
+    if not questions:
+        raise HTTPException(status_code=422, detail="Type the question, or add the questions of the paper.")
     uploads = [item for item in files if item.filename]
     if not uploads:
         raise HTTPException(status_code=422, detail="Add at least one answer sheet.")
+    if scan:
+        documents = []
+        for upload in uploads:
+            document = await _store_upload(upload, user=user, collection="answer_sheets",
+                                           allowed={".pdf", ".png", ".jpg", ".jpeg", ".webp"},
+                                           max_mb=max(settings.grading_file_max_mb, 200), category="answer-sheets")
+            db.add(document)
+            documents.append(document)
+        db.commit()
+        payload = {
+            "mode": "upload", "title": title.strip() or "Graded answer scripts",
+            "paper": questions, "question": questions[0]["question"] if len(questions) == 1 else "",
+            "model_answer": model_answer.strip(), "rubric": rubric.strip(),
+            "max_marks": paper_total(questions), "language": normalize_language(language),
+            "scan": {"document_ids": [document.id for document in documents], "pages_per_student": pages_per_student},
+            "answer_count": None,
+        }
+        return _enqueue_agent("grading", payload, background_tasks, request, user, db)
     if len(uploads) > settings.grading_max_answers * settings.grading_max_pages:
         raise HTTPException(status_code=413, detail="Too many files at once. Split them into smaller batches.")
     students: dict[str, list[str]] = {}
@@ -555,10 +658,11 @@ async def grading_agent(
     payload = {
         "mode": "upload",
         "title": title.strip() or "Graded answers",
-        "question": question.strip(),
+        "question": questions[0]["question"] if len(questions) == 1 else "",
+        "paper": questions,
         "model_answer": model_answer.strip(),
         "rubric": rubric.strip(),
-        "max_marks": max_marks,
+        "max_marks": paper_total(questions),
         "language": normalize_language(language),
         "answers": [{"student": name, "document_ids": ids} for name, ids in students.items()],
         "answer_count": len(students),
@@ -610,8 +714,23 @@ def _review_manuscript(db: Session, job: AgentJob, payload: dict) -> tuple[dict,
         **request_fields,
         "author_name": payload.get("author_name", ""),
         "manuscript_filename": payload.get("manuscript_filename") or document.filename,
+        "citation_style": payload.get("citation_style", "auto"),
+        "ai_disclosure": payload.get("ai_disclosure", True),
     }
     return {**review, "request": request_summary, "manuscript": outline}, model
+
+
+def _check_evidence(manuscript: Manuscript, result: dict) -> dict:
+    """Claim-by-claim evidence check; a failure leaves a note instead of stopping the review."""
+    from app.agents.claims import check_claims, mock_evidence
+
+    if settings.llm_service_mode.lower() == "mock":
+        return mock_evidence(manuscript)
+    try:
+        return check_claims(manuscript, result)
+    except Exception as exc:  # noqa: BLE001 - the review and revision are still useful without it
+        logger.warning("Evidence check failed: %s", exc)
+        return {"error": "The evidence check could not be completed this time.", "claims": []}
 
 
 def parse_manuscript_payload(result: dict) -> Manuscript:
@@ -652,6 +771,10 @@ def _enqueue_agent(
     user: CurrentUser,
     db: Session,
 ):
+    # Counted per institution for the Account and Admin pages (nothing is limited).
+    kinds = [JOB_KINDS.get(agent_type, agent_type)]
+    if agent_type == "teaching" and payload.get("generate_video"):
+        kinds.append("video")
     job = AgentJob(
         tenant_id=user.tenant_id,
         created_by=user.email,
@@ -660,6 +783,8 @@ def _enqueue_agent(
     )
     db.add(job)
     db.commit()
+    for kind in kinds:
+        record_usage(db, user, kind)
     audit(
         db,
         tenant_id=user.tenant_id,
@@ -714,7 +839,8 @@ def run_agent_job(job_id: str) -> None:
         # exports were written. Reuse that content instead of paying for and waiting on a second
         # model request.
         if job.result_payload:
-            result = job.result_payload
+            # Figure entries from an earlier run point to that run's files; they are redrawn.
+            result = {key: value for key, value in job.result_payload.items() if key != "figures"}
             model = job.model or settings.openai_model
         elif agent_type == "research":
             result, model = _review_manuscript(db, job, payload)
@@ -740,7 +866,18 @@ def run_agent_job(job_id: str) -> None:
                 query=query,
                 collections=payload.get("collections", []),
             )
-            model_payload = {**payload, "uploaded_context": contexts}
+            model_payload = {
+                **payload,
+                "uploaded_context": contexts,
+                "subject_profile": subject_guidance(
+                    detect_subject(
+                        payload.get("topic", ""),
+                        payload.get("course", ""),
+                        payload.get("audience", ""),
+                        payload.get("instructions", ""),
+                    )
+                ),
+            }
             result, model = llm.generate(
                 agent_type=agent_type,
                 system=system_prompt,
@@ -754,6 +891,17 @@ def run_agent_job(job_id: str) -> None:
             job.model = model
             job.status = "content_ready"
             job.error_message = None
+            db.commit()
+
+        if (
+            agent_type == "research"
+            and payload.get("check_claims", True)
+            and settings.research_check_claims
+            and "evidence" not in result
+        ):
+            # Before the revision, so supported-but-uncited claims can get verified references.
+            result = {**result, "evidence": _check_evidence(parse_manuscript_payload(result), result)}
+            job.result_payload = result
             db.commit()
 
         if (
@@ -773,8 +921,25 @@ def run_agent_job(job_id: str) -> None:
             output_dir=output_dir,
             author=payload.get("author_name", "") if agent_type == "research" else "",
         )
+        figure_ids = {}
         for path in paths:
-            _persist_artifact(db, path, tenant_id=tenant_id, job_id=job.id)
+            is_figure = path.parent.name == FIGURES_DIR
+            artifact = _persist_artifact(
+                db, path, tenant_id=tenant_id, job_id=job.id,
+                artifact_type="figure" if is_figure else None,
+            )
+            if is_figure:
+                figure_ids[path.name] = artifact.id
+        if figure_ids:
+            # Captions and credits for the lesson preview; the pictures are stored as artifacts.
+            job.result_payload = {
+                **result,
+                "figures": [
+                    {**entry, "artifact_id": figure_ids[entry["filename"]]}
+                    for entry in figure_manifest(output_dir)
+                    if entry.get("filename") in figure_ids
+                ],
+            }
         video_requested = agent_type == "teaching" and bool(payload.get("generate_video"))
         if video_requested:
             # Make the four established formats downloadable while the slower narration and video
@@ -964,12 +1129,14 @@ def _run_equation(db: Session, job: AgentJob) -> None:
     )
 
 
-def _answer_sheets(db: Session, job: AgentJob) -> list:
-    """The answers to mark, from uploaded files or from a class assignment's submissions."""
+def _answer_sheets(db: Session, job: AgentJob, *, max_pages: int | None = None) -> list:
+    """The answers to mark, from uploaded files, a scanned pile, or a class assignment's submissions."""
     from app.agents.grading import sheet_from_files
     from app.core.models import Submission
 
     payload = job.request_payload
+    if payload.get("scan"):
+        return _scanned_sheets(db, job)
     sheets = []
     if payload.get("mode") == "assignment":
         submissions = db.scalars(
@@ -980,7 +1147,8 @@ def _answer_sheets(db: Session, job: AgentJob) -> list:
         for item in submissions:
             files = [storage.materialize(entry["uri"]) for entry in item.files or []]
             sheets.append(
-                sheet_from_files(item.id, item.student_name or item.email, files, text=item.text or "")
+                sheet_from_files(item.id, item.student_name or item.email, files, text=item.text or "",
+                                 max_pages=max_pages)
             )
         return sheets
     for answer in payload.get("answers") or []:
@@ -992,13 +1160,50 @@ def _answer_sheets(db: Session, job: AgentJob) -> list:
         ).all()
         documents = sorted(documents, key=lambda document: document.filename.lower())
         files = [storage.materialize(document.storage_uri) for document in documents]
-        sheets.append(sheet_from_files(",".join(d.id for d in documents), answer["student"], files))
+        sheets.append(sheet_from_files(",".join(d.id for d in documents), answer["student"], files, max_pages=max_pages))
     return sheets
+
+
+def _scanned_sheets(db: Session, job: AgentJob) -> list:
+    """Split one scanned pile into students' scripts. Every page is kept so the teacher can look
+    at a student's pages next to their marks (see /api/jobs/{id}/pages/{n})."""
+    from app.agents.grading import AnswerSheet, scan_pages, split_scan
+
+    scan = job.request_payload["scan"]
+    documents = db.scalars(select(SourceDocument).where(SourceDocument.id.in_(scan.get("document_ids") or []),
+                                                         SourceDocument.tenant_id == job.tenant_id)).all()
+    order = {doc_id: position for position, doc_id in enumerate(scan.get("document_ids") or [])}
+    documents = sorted(documents, key=lambda document: order.get(document.id, 0))
+    pages = scan_pages([storage.materialize(document.storage_uri) for document in documents])
+    if not pages:
+        raise RuntimeError("No pages could be read from the scanned file.")
+    folder = settings.data_dir / "generated" / job.id / "pages"
+    folder.mkdir(parents=True, exist_ok=True)
+    uris = []
+    for index, jpeg in enumerate(pages):
+        path = folder / f"page-{index + 1:04d}.jpg"
+        path.write_bytes(jpeg)
+        uris.append(storage.save(path, tenant_id=job.tenant_id, category="script-pages", object_id=job.id))
+    job.request_payload = {**job.request_payload, "page_uris": uris}
+    db.commit()
+    scripts = split_scan(pages, pages_per_student=int(scan.get("pages_per_student") or 0))
+    return [AnswerSheet(key=f"scan:{script['pages'][0]}-{script['pages'][-1]}", student=script["student"],
+                        images=[pages[index] for index in script["pages"]][: settings.grading_max_script_pages],
+                        source=f"pages {script['pages'][0] + 1}-{script['pages'][-1] + 1}",
+                        image_sources=[(-1, index) for index in script["pages"]][: settings.grading_max_script_pages])
+            for script in scripts]
 
 
 def _run_grading(db: Session, job: AgentJob) -> None:
     """Fix one marking scheme, mark every answer, write the report files and save the grades."""
-    from app.agents.grading import grade_answers, marking_scheme, summarize
+    from app.agents.grading import (
+        class_report,
+        grade_scripts,
+        normalize_paper,
+        paper_schemes,
+        paper_total,
+        summarize,
+    )
     from app.artifacts.grading_report import create_grading_files
     from app.core.models import Assignment, Submission
 
@@ -1014,38 +1219,40 @@ def _run_grading(db: Session, job: AgentJob) -> None:
                 "rubric": assignment.rubric,
                 "max_marks": assignment.max_marks,
                 "language": assignment.language,
+                "paper": assignment.paper or [],
             }
         )
-    max_marks = int(payload.get("max_marks") or 10)
+    paper = normalize_paper(payload.get("paper"), question=payload.get("question", ""),
+                            model_answer=payload.get("model_answer", ""), rubric=payload.get("rubric", ""),
+                            max_marks=int(payload.get("max_marks") or 10))
+    if not paper:
+        raise RuntimeError("There is no question to mark against.")
+    max_marks = paper_total(paper)
+    language = payload.get("language", "English")
     if job.result_payload:
         result, model = job.result_payload, job.model or settings.openai_model
     else:
-        sheets = _answer_sheets(db, job)
+        sheets = _answer_sheets(db, job, max_pages=settings.grading_max_script_pages if len(paper) > 1 else None)
         if not sheets:
             raise RuntimeError("There are no answers to mark.")
-        scheme, model = marking_scheme(
-            question=payload["question"],
-            model_answer=payload.get("model_answer", ""),
-            rubric=payload.get("rubric", ""),
-            max_marks=max_marks,
-            language=payload.get("language", "English"),
-        )
-        grades = grade_answers(
-            sheets,
-            question=payload["question"],
-            model_answer=payload.get("model_answer", ""),
-            scheme=scheme,
-            max_marks=max_marks,
-            language=payload.get("language", "English"),
-        )
+        if len(sheets) > settings.grading_max_answers:
+            raise RuntimeError(f"The scan has {len(sheets)} scripts; at most {settings.grading_max_answers} can be marked at once.")
+        schemes, model = paper_schemes(paper, language=language)
+        grades = grade_scripts(sheets, paper=paper, schemes=schemes, language=language)
+        if payload.get("scan"):
+            for grade, sheet in zip(grades, sheets, strict=True):
+                grade["scan_pages"] = [index for _, index in sheet.image_sources]
         result = {
             "title": payload.get("title") or "Graded answers",
-            "question": payload["question"],
+            "question": paper[0]["question"] if len(paper) == 1 else "",
+            "paper": [{key: item[key] for key in ("number", "question", "marks")} for item in paper],
             "max_marks": max_marks,
-            "language": payload.get("language", "English"),
-            "scheme": scheme,
+            "language": language,
+            "scheme": schemes[0] if len(paper) == 1 else {"criteria": [], "teacher_rubric": ""},
+            "schemes": schemes,
             "grades": grades,
             "summary": summarize(grades, max_marks),
+            "class_report": class_report(grades, paper, language=language),
         }
         if model in {"teacher", "mock"} and settings.llm_service_mode.lower() != "mock":
             model = settings.grading_model or settings.openai_model
@@ -1066,7 +1273,7 @@ def _run_grading(db: Session, job: AgentJob) -> None:
             submission = submissions.get(grade["key"])
             if not submission or (submission.grade or {}).get("teacher_edited"):
                 continue  # the teacher's own marks are never overwritten
-            submission.grade = {key: value for key, value in grade.items() if key not in {"key", "source"}}
+            submission.grade = {key: value for key, value in grade.items() if key not in {"key", "source", "scan_pages"}}
             submission.graded_at = datetime.now(UTC)
         db.commit()
 
@@ -1133,11 +1340,13 @@ def resume_interrupted_jobs() -> list[str]:
     return restart
 
 
-def _persist_artifact(db: Session, path: Path, *, tenant_id: str, job_id: str) -> Artifact:
+def _persist_artifact(
+    db: Session, path: Path, *, tenant_id: str, job_id: str, artifact_type: str | None = None
+) -> Artifact:
     artifact = Artifact(
         tenant_id=tenant_id,
         job_id=job_id,
-        artifact_type=path.suffix.lstrip("."),
+        artifact_type=artifact_type or path.suffix.lstrip("."),
         filename=path.name,
         content_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
         storage_uri="pending",
@@ -1163,7 +1372,10 @@ def _serialize_job(db: Session, job: AgentJob, *, include_result: bool = True) -
         "agent_type": job.agent_type,
         "status": job.status,
         # The original lesson request lets the UI show what was asked for (e.g. a video).
-        "request": job.request_payload,
+        # Stored file locations stay on the server; the page count is enough for the screen.
+        "request": {**{k: v for k, v in (job.request_payload or {}).items() if k != "page_uris"},
+                    **({"page_count": len(job.request_payload["page_uris"])} if (job.request_payload or {}).get("page_uris") else {})},
+        "created_by": job.created_by,
         "started_at": job.started_at,
         "completed_at": job.completed_at,
         "result": job.result_payload if include_result else None,
@@ -1178,6 +1390,8 @@ def _serialize_job(db: Session, job: AgentJob, *, include_result: bool = True) -
                 "size_bytes": item.size_bytes,
             }
             for item in artifacts
+            # Lesson figures are shown inside the lesson preview, not as downloads.
+            if item.artifact_type != "figure"
         ],
     }
     return response
@@ -1250,6 +1464,20 @@ def _job_title(job: AgentJob) -> str:
         reviewed = (job.result_payload or {}).get("title") if job.result_payload else None
         return reviewed or job.request_payload.get("manuscript_filename") or "Manuscript review"
     return job.request_payload.get("topic") or "Untitled lesson"
+
+
+@router.get("/jobs/{job_id}/pages/{number}")
+def scanned_page(job_id: str, number: int, user: CurrentUser = Depends(teacher_user), db: Session = Depends(get_db)):
+    """One page (1-based) of a scanned pile of answer scripts, for checking the marks."""
+    job = db.scalar(select(AgentJob).where(AgentJob.id == job_id, AgentJob.tenant_id == user.tenant_id,
+                                           AgentJob.agent_type == "grading"))
+    uris = (job.request_payload or {}).get("page_uris") or [] if job else []
+    if not job or not 1 <= number <= len(uris):
+        raise HTTPException(status_code=404, detail="Page not found.")
+    path = storage.materialize(uris[number - 1])
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Page not found.")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/jobs/{job_id}")

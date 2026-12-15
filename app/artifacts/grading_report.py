@@ -62,7 +62,11 @@ def _docx(result: dict, path: Path) -> Path:
         section.left_margin = section.right_margin = Pt(54)
     summary = result.get("summary") or {}
     _para(document, result.get("title") or "Graded answers", size=20, bold=True, color=NAVY)
-    _para(document, result.get("question") or "", size=11, color=INK)
+    if result.get("question"):
+        _para(document, result["question"], size=11, color=INK)
+    elif result.get("paper"):
+        for item in result["paper"]:
+            _para(document, f"Q{item['number']} ({item['marks']} marks): {item['question'][:300]}", size=10, color=INK)
     _para(
         document,
         "  ·  ".join(
@@ -98,6 +102,8 @@ def _docx(result: dict, path: Path) -> Path:
         _cell(row[2], str(item.get("percent", "")))
         _cell(row[3], "Check" if item.get("needs_review") else "")
 
+    _class_report(document, result.get("class_report") or {})
+
     for item in grades:
         document.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
         _para(document, item.get("student", "Student"), size=16, bold=True, color=NAVY)
@@ -117,7 +123,19 @@ def _docx(result: dict, path: Path) -> Path:
                 _para(document, heading, size=11, bold=True, color=NAVY)
                 for value in values:
                     _para(document, f"•  {value}", size=10.5, color=INK)
-        if item.get("criteria"):
+        if len(item.get("questions") or []) > 1:
+            _para(document, "Marks by question", size=11, bold=True, color=NAVY)
+            for question in item["questions"]:
+                line = f"Q{question['number']}: {_number(question['marks'])} / {_number(question['max_marks'])}"
+                if not question.get("attempted"):
+                    line += " — not attempted"
+                elif question.get("comment"):
+                    line += f" — {question['comment']}"
+                _para(document, line, size=10, color=INK)
+                for criterion in question.get("criteria") or []:
+                    _para(document, f"      {criterion['criterion']}: {_number(criterion['marks'])} / "
+                                    f"{_number(criterion['max_marks'])}", size=9, color=MUTED)
+        elif item.get("criteria"):
             _para(document, "Marks by criterion", size=11, bold=True, color=NAVY)
             for criterion in item["criteria"]:
                 line = f"{criterion['criterion']}: {_number(criterion['marks'])} / {_number(criterion['max_marks'])}"
@@ -129,6 +147,44 @@ def _docx(result: dict, path: Path) -> Path:
             _para(document, item["transcription"][:4000], size=9.5, color=MUTED)
     document.save(path)
     return path
+
+
+def _class_report(document, report: dict) -> None:
+    """How the class did: bands, each question's average, and what to re-teach."""
+    if not report:
+        return
+    document.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+    _para(document, "How the class did", size=16, bold=True, color=NAVY)
+    if report.get("headline"):
+        _para(document, report["headline"], size=11, color=INK)
+    bands = [f"{band['label']}: {band['students']}" for band in report.get("bands") or []]
+    if bands:
+        _para(document, "  ·  ".join(bands), size=10, color=MUTED)
+    questions = [q for q in report.get("questions") or [] if q.get("average") is not None]
+    if len(questions) > 1:
+        table = document.add_table(rows=1, cols=4)
+        table.style = "Light Grid Accent 1"
+        for cell, label in zip(table.rows[0].cells, ("Question", "Average", "%", "Weakest part"), strict=True):
+            _cell(cell, label, bold=True)
+        for question in questions:
+            row = table.add_row().cells
+            weakest = (question.get("weakest_parts") or [{}])[0]
+            _cell(row[0], f"Q{question['number']}")
+            _cell(row[1], f"{_number(question['average'])} / {question['max_marks']}")
+            _cell(row[2], str(question.get("percent", "")))
+            _cell(row[3], f"{weakest.get('criterion', '')} ({weakest.get('percent', '')}%)" if weakest else "")
+    if report.get("common_mistakes"):
+        _para(document, "Common mistakes", size=12, bold=True, color=NAVY)
+        for item in report["common_mistakes"]:
+            where = f"Q{item['question']}: " if item.get("question") else ""
+            _para(document, f"•  {where}{item['mistake']} (about {item['students']} students)", size=10.5, color=INK)
+            if item.get("reteach_tip"):
+                _para(document, f"     Re-teach: {item['reteach_tip']}", size=10, color=MUTED)
+    for heading, key in (("What went well", "strengths"), ("Next lesson", "next_lesson")):
+        if report.get(key):
+            _para(document, heading, size=12, bold=True, color=NAVY)
+            for value in report[key]:
+                _para(document, f"•  {value}", size=10.5, color=INK)
 
 
 def _para(document, text: str, *, size: float, color: str, bold: bool = False):

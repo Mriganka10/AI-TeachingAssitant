@@ -1,3 +1,5 @@
+from app.visuals.figures import FIGURE_GUIDE
+
 PLAIN_LANGUAGE = """
 Writing style (applies to every field you write):
 - Write for a reader who has never met this topic. Assume no background beyond the stated
@@ -39,13 +41,21 @@ Quality requirements:
   things side by side), concept_map (parts around one central idea), hierarchy (a main idea and
   its types), or timeline (events in time order). Use 2 to 6 nodes. Each node label has 1 to 4
   words; each detail is one short phrase of 12 words or fewer. Diagram content must agree with
-  the explanation.
+  the explanation. The diagram is used on slides and in the video.
+- Use subject_profile (when given) to teach the way that field is taught: its conventions,
+  the figures that suit it, and the care points it lists.
+{FIGURE_GUIDE}
 - Make assessment items answerable from the teaching content. Use exactly four plausible options
   for each MCQ, identify the correct option with A, B, C, or D, and explain why it is correct.
   Store only the option text in the options array; do not include A., B., C., or D. prefixes.
 - Write formulas as readable plain Unicode mathematics (for example, ŷ, μ, Σ, ≈, and ^2),
   define every symbol near its first use, and keep notation consistent across explanations,
   formula sheets, worked examples, and numerical solutions. Do not use raw LaTeX delimiters.
+  LaTeX is allowed in exactly two places: figure.equations[].latex and formulas[].latex.
+- formulas: up to four key formulas or equations a section actually uses, written in LaTeX
+  (for example \\frac{{a}}{{b}}, x^{{2}}, \\sqrt{{x}}, \\sum_{{i=1}}^{{n}}), each with "meaning" saying in
+  one plain sentence what it calculates and what each symbol stands for. Leave the list empty for
+  sections without mathematics (history, law, literature and most arts topics).
 - Ensure every learning objective is measurable and mapped to an assessment. Assignment rubric
   weights must total 100 percent.
 - Include numerical problems only when the topic genuinely supports calculation. Otherwise return

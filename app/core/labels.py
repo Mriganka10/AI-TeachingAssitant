@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 _SOURCES = (
     "app/artifacts/generator.py",
+    "app/artifacts/guide_html.py",
     "app/artifacts/slides.py",
     "app/artifacts/video.py",
     "app/artifacts/image_video.py",

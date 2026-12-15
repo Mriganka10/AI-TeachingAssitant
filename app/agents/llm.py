@@ -325,7 +325,51 @@ class LLMService:
                         {"label": "Use it", "detail": "Apply the idea to a new case."},
                     ],
                 },
+                "figure": LLMService._mock_figure(title, topic),
+                "formulas": [
+                    {"latex": r"\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i",
+                     "meaning": "The mean adds all n numbers and divides by n."},
+                    {"latex": r"s = \sqrt{\frac{\sum (x_i - \bar{x})^{2}}{n - 1}}",
+                     "meaning": "The sample spread measures how far the numbers sit from the mean."},
+                ] if title == "Evaluation" else [],
             },
+        }
+
+    @staticmethod
+    def _mock_figure(title: str, topic: str) -> dict:
+        """An offline figure so mock mode exercises the drawing engine (no network needed)."""
+        empty = {
+            "kind": "", "title": "", "caption": "", "alt_text": "", "items": [], "links": [],
+            "columns": [], "rows": [], "categories": [], "series": [], "x_label": "", "y_label": "",
+            "expression": "", "x_min": 0, "x_max": 0, "equations": [], "image_query": "",
+            "parts": [], "smiles": "",
+        }
+        item = lambda label, detail="": {"label": label, "detail": detail, "parent": "", "group": ""}
+        if title == "Application":
+            return {
+                **empty, "kind": "comparison", "title": "Two ways to use the idea",
+                "caption": "The two approaches differ in speed, evidence and risk.",
+                "alt_text": "A table comparing a quick approach with a careful approach.",
+                "columns": ["Aspect", "Quick approach", "Careful approach"],
+                "rows": [["Speed", "Fast", "Slower"], ["Evidence", "Little", "Checked"], ["Risk", "Higher", "Lower"]],
+            }
+        if title == "Evaluation":
+            return {
+                **empty, "kind": "equation_steps", "title": "Working out an average",
+                "caption": "An average is the total shared equally across the numbers.",
+                "alt_text": "Three numbered steps computing the mean of 4, 6 and 8.",
+                "equations": [
+                    {"latex": r"\bar{x} = \frac{\sum x_i}{n}", "note": "Definition"},
+                    {"latex": r"\bar{x} = \frac{4 + 6 + 8}{3}", "note": "Substitute"},
+                    {"latex": r"\bar{x} = 6", "note": "Result"},
+                ],
+            }
+        return {
+            **empty, "kind": "process", "title": f"{title} step by step",
+            "caption": "Working with the idea moves from noticing it to using it.",
+            "alt_text": "Three boxes joined by arrows: notice, explain, use it.",
+            "items": [item("Notice", "Spot where the idea shows up"), item("Explain", "Say what happens and why"),
+                      item("Use it", "Apply it to a new case")],
         }
 
     @staticmethod
