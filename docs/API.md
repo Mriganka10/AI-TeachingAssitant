@@ -161,6 +161,9 @@ Content-Type: application/json
   "author_name": "Dr A. Sen",
   "generate_revision": true,
   "use_web_search": false,
+  "check_claims": true,
+  "citation_style": "auto",
+  "ai_disclosure": true,
   "collections": ["research_papers"],
   "instructions": "Is the methodology strong enough for a Q1 journal?"
 }
@@ -173,6 +176,12 @@ Content-Type: application/json
   author of the tracked changes. Leave blank for blank metadata.
 - `generate_revision`: when false, only the review report is produced.
 - `collections`: where related literature is retrieved from; the manuscript itself is excluded.
+- `check_claims`: look up the paper's key claims in open scholarly databases (OpenAlex, Crossref,
+  Semantic Scholar, arXiv, Europe PMC, CourtListener); quotes are accepted only when found word
+  for word.
+- `citation_style`: `auto` (follow the paper), `apa`, `ieee`, `vancouver`, `harvard` or `chicago`,
+  for references added to the revised paper.
+- `ai_disclosure`: add a suggested declaration of AI-assisted writing to the review report.
 
 A completed review job has these artifacts: `<title>-review.json`, `<title>-review.docx`,
 `<title>-review.pdf` and, with a revision, `<title>-revised.docx`, `<title>-revised.pdf` and
@@ -183,6 +192,198 @@ manuscript (`manuscript`) and the revision: `revision.sections[]` (with `heading
 with DOI or arXiv ID) and `revision.dropped_sections`. Set `use_web_search` to true to allow
 verified new references. If some sections had to keep their original text, the job
 is `completed` with a `warning` naming them.
+
+## Picture Explainer and Maths
+
+```http
+POST /api/pictures/search               {"topic": "human brain anatomy"}
+GET  /api/pictures/{picture_id}         a found picture (JPEG)
+POST /api/agents/image-explainer        multipart: image or picture_id, prompt, mode (camera|motion), length (short|standard|detailed), language
+GET  /api/images/{document_id}
+POST /api/agents/equation               multipart: image, prompt, language
+POST /api/maths/{job_id}/ask            {"question": "Why do we divide by 2?", "step": 2}
+POST /api/maths/{job_id}/practice/{index}   {"answer": "x = 3, 4"}
+```
+
+- `pictures/search` returns `{"pictures": [{id, title, credit, source_url, preview_url}]}`: up to
+  four openly licensed Wikimedia Commons pictures that an AI check confirmed show the topic. It
+  takes about 10 to 30 seconds. 404 with a message when none is found or the library cannot be
+  reached. Send the chosen `id` as `picture_id`; the job's `request` and `result` then carry
+  `picture_credit` and `picture_source`, and the credit is drawn on every frame of the video.
+  With no `prompt`, the question becomes "Explain <topic> part by part."
+- `mode=motion` adds Gemini Omni Flash motion shots (needs Gemini billing); without it the video is
+  a camera tour and the job carries a warning.
+- Maths follow-ups and practice checks work only on a finished maths job that the signed-in person
+  created (others get 404). `step` is 0-based and optional. Follow-ups are saved in
+  `result.followups` (at most 20 per solution, then 429) and practice attempts in
+  `result.practice_attempts`. A practice answer is `{"correct", "feedback", "hint"}`; plain number
+  answers ("4 or 3", "1/2") are checked without calling the AI.
+
+## Classes and Assignments
+
+```http
+POST /api/classes                       {"name": "Physics 11A", "subject": "Physics"}
+GET  /api/classes
+GET/PATCH /api/classes/{class_id}
+POST /api/classes/{class_id}/new-link
+GET  /api/classes/{class_id}/qr.png
+GET  /api/classes/lookup/{code}
+POST /api/classes/join                  {"code": "ABC123", "display_name": "Riya"}
+POST /api/classes/{class_id}/leave
+DELETE /api/classes/{class_id}/members/{member_id}
+POST /api/classes/{class_id}/shares     DELETE /api/classes/{class_id}/shares/{share_id}
+POST /api/classes/{class_id}/assignments
+GET/PATCH /api/assignments/{assignment_id}
+POST /api/assignments/{assignment_id}/submit     students; multipart: text, files
+POST /api/assignments/{assignment_id}/grade      queue AI marking of all submissions
+PUT  /api/submissions/{submission_id}/grade      teacher's own mark
+GET  /api/submissions/{submission_id}/files/{index}
+```
+
+An assignment is one question or a whole question paper:
+
+```json
+{
+  "title": "Unit 2 paper",
+  "language": "English",
+  "questions": [
+    {"number": "1", "question": "Define force.", "marks": 5, "model_answer": "", "rubric": ""},
+    {"number": "2", "question": "A 2 kg mass accelerates at 3 m/s². Find the force.", "marks": 10}
+  ]
+}
+```
+
+With `questions`, `max_marks` is their total. Without them, `question` is required (422 otherwise)
+and `model_answer`, `rubric` and `max_marks` apply. `PATCH` with `{"grades_released": true}` shows
+marks to students. A released grade has `marks`, `feedback`, `strengths`, `improvements`,
+`criteria`, `questions[]` (`number`, `marks`, `max_marks`, `comment`, `criteria`, `pages`,
+`attempted`) and `page_sources` (for each page the marker read: `[file index, page in file]`).
+
+## AI Grading
+
+```http
+POST /api/agents/grading     multipart
+```
+
+| Field | Meaning |
+| --- | --- |
+| `files` | Answer files: one per student, or "Name page 1.jpg"... With `scan=true`: the scanned class PDF(s) or page photos, in order |
+| `question`, `model_answer`, `rubric`, `max_marks` | One question |
+| `paper` | Instead of `question`: a JSON list of questions as in assignments above |
+| `scan` | `true` = the files are one pile of scripts for the whole class (up to `GRADING_MAX_SCAN_PAGES`, 400) |
+| `pages_per_student` | With `scan`: 0 finds each script by the name or roll number on its first page; N splits every N pages |
+| `title`, `language` | Report title and feedback language |
+
+Without a question or a paper the request is refused (422). The job's `result` holds `paper`,
+`schemes` (one marking scheme per question), `grades[]` (per student: `marks`, `max_marks`,
+`questions[]`, `criteria`, `feedback`, `needs_review`, and for scans `scan_pages`), `summary` and
+`class_report`:
+
+```json
+{
+  "headline": "The class averaged 70%.",
+  "bands": [{"label": "Below 40%", "students": 0}, {"label": "40-54%", "students": 1}],
+  "questions": [{"number": "1", "max_marks": 5, "average": 2.5, "percent": 50,
+                 "weakest_parts": [{"criterion": "Definition", "percent": 40}]}],
+  "common_mistakes": [{"mistake": "Units left out", "question": "2", "students": 6,
+                       "reteach_tip": "Model one full worked answer on the board."}],
+  "strengths": ["Key terms used correctly"],
+  "next_lesson": ["Re-teach Q2 with a worked example"]
+}
+```
+
+For scans, `request.page_count` is the number of pages and
+`GET /api/jobs/{job_id}/pages/{n}` (1-based, staff of the same institution) returns a page as JPEG.
+Stored file locations are never returned. Artifacts: a CSV marks sheet and a Word file with the
+class report and one page per student.
+
+## Live Quizzes
+
+```http
+POST /api/quizzes                       {"source": "topic", "topic": "Kinematics", "count": 10, "types": ["choice", "true_false", "number"]}
+POST /api/quizzes/from-material         multipart: file (photo, PDF, Word, text) or document_id, count, level, language, types, title, class_id
+GET  /api/quizzes
+GET/PATCH/DELETE /api/quizzes/{quiz_id}
+POST /api/quizzes/{quiz_id}/open|close|restart
+GET  /api/quizzes/{quiz_id}/qr.png
+GET  /api/quizzes/{quiz_id}/results.csv
+```
+
+`source` is `topic`, `lesson` (with `job_id`) or `manual` (with `questions`). Question types:
+
+| `type` | Fields |
+| --- | --- |
+| `choice` | `options` (2-6), `answer` (0-based) |
+| `true_false` | `options` (the two words), `answer` |
+| `number` | `value`, `tolerance` (±), `unit`; `options` is empty |
+
+Text may contain maths between `$` signs; phones and the projector get it as MathML in the
+`*_html` fields. `from-material` accepts JPG, PNG, WEBP, PDF, DOCX, TXT and MD up to 20 MB (415
+for other types; 422 when there is too little readable text).
+
+### Class game
+
+```http
+POST /api/quizzes/{quiz_id}/live/start        {"seconds": 20}
+GET  /api/quizzes/{quiz_id}/live              projector view (poll about once a second)
+POST /api/quizzes/{quiz_id}/live/next         lobby -> question -> reveal -> ... -> podium
+POST /api/quizzes/{quiz_id}/live/reveal       stop answers, show the right answer
+POST /api/quizzes/{quiz_id}/live/end          straight to the podium
+```
+
+The projector view has `phase` (`lobby`, `question`, `reveal`, `podium`), `index`, `total`,
+`seconds_left`, `players`, `names`, `answered`, `question`, and in reveal `reveal` (`answer`,
+`counts`, `right`, `wrong`, `correct_html`, `explanation_html`) plus `leaderboard`. A quiz played as
+a game cannot be reopened self-paced until its answers are cleared (`restart`; 409 otherwise).
+
+### Phones
+
+```http
+GET  /api/play/{code}
+POST /api/play/{code}/join          {"name": "Asha", "roll_number": ""}  -> {"participant", "mode"}
+GET  /api/play/{code}/questions?participant=...      self-paced
+POST /api/play/{code}/submit        self-paced: {"participant", "name", "answers": {"q1": 0, "q3": "42"}, "seconds_taken"}
+GET  /api/play/{code}/live?participant=...           game
+POST /api/play/{code}/answer        game: {"participant", "question_id", "answer"}
+```
+
+In a game a player answers the current question once; the first answer stands. Points are 1000
+for an instant right answer, falling to 500 at the buzzer, and 0 for a wrong one. Answers after
+the time plus a 2-second grace, or for a question that is not current, get 409. The correct answer
+never reaches a phone before the reveal.
+
+## 3D Models
+
+```http
+GET  /api/models/capabilities       {"formats": [".glb", ".obj", ".stl"], "max_mb": 100, "photo_to_3d": false}
+GET  /api/models
+POST /api/models                    multipart: file (.glb, .stl, .obj)
+GET  /api/models/{model_id}/file
+DELETE /api/models/{model_id}
+POST /api/models/{model_id}/ask     {"image": "data:image/jpeg;base64,...", "part_hint": "Mandible", "question": "", "language": "English"}
+POST /api/models/from-photo         multipart: photo, title  (needs STABILITY_API_KEY, else 503)
+```
+
+Files are checked by their content, not only the extension (415 otherwise; `.gltf` is refused with a
+note to export `.glb`). Each person sees only their own models (404 for others). `ask` returns
+`part_name`, `explanation`, `facts` and `confidence`.
+
+## Account, Privacy and Operations
+
+```http
+GET  /api/account                   email, role, usage this month, consent status, is_admin, privacy contact
+POST /api/account/consent           {"privacy_notice": true, "is_adult": false, "guardian_name": "...", "guardian_email": "...", "guardian_agrees": true}
+GET  /api/account/export            ZIP of the person's data (up to MAX_EXPORT_MB)
+POST /api/account/delete            {"confirm": "DELETE"} -> 204, signs out
+GET  /api/admin/overview            ADMIN_EMAILS only (403 otherwise)
+GET  /privacy                       privacy notice
+GET  /health/ready                  database check
+GET  /metrics                       Prometheus text; needs "Authorization: Bearer <METRICS_TOKEN>" (404 otherwise)
+```
+
+Learners who say they are under 18 must give a guardian name, a valid email and agreement (422
+otherwise). Usage is counted per institution and shown for information only; nothing is limited or
+charged.
 
 ## Jobs
 
@@ -263,7 +464,10 @@ The artifact must belong to the signed-in tenant. Cross-tenant access returns 40
 | Status | Meaning |
 | --- | --- |
 | 401 | Sign-in required, invalid OTP, or expired session. |
-| 404 | Tenant-scoped artifact not found. |
+| 403 | Signed in, but this account kind cannot use the endpoint (for example a student opening a teacher tool, or a non-admin opening Admin). |
+| 404 | Tenant-scoped artifact not found, or a record that belongs to someone else. |
+| 409 | The state does not allow it (quiz closed, game question finished, game already played). |
+| 429 | Too many follow-up questions on one maths solution. |
 | 413 | Upload exceeds configured size. |
 | 415 | Unsupported document format. |
 | 422 | Request validation error. |

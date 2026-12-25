@@ -11,9 +11,9 @@ from PIL import Image, ImageDraw
 
 from app.agents import image_explainer
 from app.agents.contracts import validate_output
-from app.artifacts.browser_pdf import browser_available
 from app.artifacts import cinematic, image_video, omni
 from app.artifacts import video as video_module
+from app.artifacts.browser_pdf import browser_available
 from app.core import labels, languages
 from app.core.config import settings
 from app.main import app
@@ -232,7 +232,7 @@ def test_bengali_narration_uses_the_newer_elevenlabs_model(monkeypatch, tmp_path
     with languages.using_language("Bengali"):
         try:
             video_module._create_elevenlabs_narration("নমস্কার", tmp_path / "voice.wav")
-        except Exception:  # noqa: BLE001 - the fake MP3 cannot be converted; the request is what matters
+        except Exception:  # noqa: BLE001, S110 - the fake MP3 cannot be converted; the request is what matters
             pass
     assert sent[0]["model_id"] == "eleven_v3"
     assert set(sent[0]["voice_settings"]) == {"stability", "similarity_boost"}

@@ -57,5 +57,10 @@ pythonpath = ["."]
 line-length = 100
 target-version = "py311"
 
+[tool.ruff.lint]
+# FastAPI declares dependencies as defaults (Depends(), File(), Form()); that is the framework's
+# intended pattern, not a mutable-default bug.
+ignore = ["B008"]
+
 [tool.setuptools.packages.find]
 include = ["app*"]

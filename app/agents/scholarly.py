@@ -351,8 +351,7 @@ def databases_for(discipline: str) -> list[str]:
 # Search and rank
 # ---------------------------------------------------------------------------
 
-_STOP = set("the a an and or of in on for to with by from at as is are was were be been this that these those "
-            "it its their our we using use used study studies paper results based between among into than".split())
+_STOP = {"the", "a", "an", "and", "or", "of", "in", "on", "for", "to", "with", "by", "from", "at", "as", "is", "are", "was", "were", "be", "been", "this", "that", "these", "those", "it", "its", "their", "our", "we", "using", "use", "used", "study", "studies", "paper", "results", "based", "between", "among", "into", "than"}
 
 
 def terms(text: str) -> set[str]:

@@ -32,7 +32,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from app.core import labels, languages
+from app.core import languages
 from app.core.config import settings
 from app.core.labels import T
 
@@ -256,6 +256,22 @@ def plan_issues(plan: Any, *, minimum_words: int, maximum_words: int, figures: l
     return issues
 
 
+LENGTH_ISSUE = "Narration has "
+# A plan whose only problem is being a little short is still a good video: accept it when it has at
+# least this share of the minimum words rather than losing the whole video.
+SHORT_TOLERANCE = 0.85
+
+
+def length_only(issues: list[str]) -> bool:
+    return bool(issues) and all(issue.startswith(LENGTH_ISSUE) for issue in issues)
+
+
+def narration_words(plan: Any) -> int:
+    scenes = plan.get("scenes") if isinstance(plan, dict) else None
+    return sum(languages.count_words(str(scene.get("narration") or ""))
+               for scene in scenes or [] if isinstance(scene, dict))
+
+
 def request_plan(client, *, instructions: str, payload: dict, maximum_words: int) -> dict:
     response = client.responses.create(
         model=settings.video_script_model or settings.openai_model,
@@ -288,6 +304,7 @@ def generate_plan(result: dict, *, min_minutes: int, max_minutes: int, figures: 
     from app.artifacts.video import (
         SCRIPT_WORDS_PER_MINUTE,
         _audience_video_package,
+        _constrain_plan_narration,
         _text,
         scrub_teacher_terms,
     )
@@ -316,15 +333,21 @@ def generate_plan(result: dict, *, min_minutes: int, max_minutes: int, figures: 
     }
     client = create_openai_client(api_key=settings.openai_api_key)
     issues: list[str] = []
+    fallback = None  # a plan that is only a little short, kept in case the retry is worse
     for attempt in range(2):
         if attempt:
             payload = {**payload, "validation_issues": issues,
                        "task": "Return a corrected complete plan that fixes every validation issue."}
         plan = request_plan(client, instructions=script_instructions(), payload=payload,
                             maximum_words=maximum_words)
+        # Models often overshoot the word budget slightly; trim the longest scenes at sentence
+        # boundaries instead of throwing the whole script away.
+        plan = _constrain_plan_narration(plan, maximum_words=maximum_words)
         plan = _scrub(plan, package, scrub_teacher_terms)
         issues = plan_issues(plan, minimum_words=minimum_words, maximum_words=maximum_words,
                              figures=figures)
+        if length_only(issues) and narration_words(plan) >= SHORT_TOLERANCE * minimum_words:
+            fallback = fallback or plan
         if not issues:
             if settings.video_script_review_enabled:
                 try:
@@ -339,6 +362,9 @@ def generate_plan(result: dict, *, min_minutes: int, max_minutes: int, figures: 
                 except RuntimeError as exc:  # the first plan is already good enough
                     logger.info("Video script review skipped: %s", exc)
             return plan
+    if fallback is not None:
+        logger.info("Video script is a little short (%s); using it.", " ".join(issues))
+        return fallback
     raise RuntimeError("The video script failed quality checks: " + " ".join(issues))
 
 
@@ -872,7 +898,8 @@ def _formula(scene: Scene, *, workspace: Path, **_):
             picture = render_latex(latex, workspace / f"sketch-formula-{id(scene)}-{number}.png", size=60,
                                    color=INK, display=True)
             rendered.append(str(picture.png))
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - one bad formula must not stop the scene
+            logger.info("Skipped a formula in a sketch scene: %s", exc)
             continue
 
     def heading(image, draw):

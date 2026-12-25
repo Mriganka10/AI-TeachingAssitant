@@ -87,7 +87,7 @@ def test_scenes_without_pictures_still_render(monkeypatch, tmp_path: Path) -> No
 
 
 def test_highlights_mark_whole_phrases_only() -> None:
-    tokens = "Why does blood never flow backwards?".split()
+    tokens = ["Why", "does", "blood", "never", "flow", "backwards?"]
     flags = S._marked(tokens, ["flow backwards"])
     assert flags == [False, False, False, False, True, True]
     assert S._marked(["flowing"], ["flow"]) == [False]

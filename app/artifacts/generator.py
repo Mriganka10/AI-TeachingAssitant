@@ -34,8 +34,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from app.core.config import settings
 from app.core import labels, languages
+from app.core.config import settings
 from app.core.labels import T, fmt
 
 NAVY = "12243F"
@@ -362,7 +362,7 @@ def _draw_figures(result: dict, figures_dir: Path) -> list:
         from app.visuals import render_lesson_figures
 
         figures = render_lesson_figures(result, figures_dir)
-    except Exception:  # noqa: BLE001 - figures are an addition, documents must still be written
+    except Exception:
         logging.getLogger(__name__).exception("Lesson figures could not be drawn")
         return []
     manifest = [

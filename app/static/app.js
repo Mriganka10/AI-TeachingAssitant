@@ -951,10 +951,70 @@ $("#picture-drop").addEventListener("drop", (event) => {
   }
 });
 
+// "Find a picture for me": search openly licensed pictures for a topic, then pick one.
+function pictureSource() {
+  return $('input[name="picture-source"]:checked').value;
+}
+function syncPictureSource() {
+  $$("[data-picture-source]").forEach((block) => block.classList.toggle("hidden", block.dataset.pictureSource !== pictureSource()));
+  if (pictureSource() === "find" && !$("#find-topic").value) $("#find-topic").focus();
+}
+$$('input[name="picture-source"]').forEach((input) => input.addEventListener("change", syncPictureSource));
+
+async function findPictures() {
+  const topic = $("#find-topic").value.trim();
+  const message = $("#find-message");
+  if (topic.length < 2) {
+    $("#find-topic").focus();
+    return;
+  }
+  const button = $("#find-button");
+  button.disabled = true;
+  button.textContent = "Searching...";
+  state.foundPicture = "";
+  $("#find-results").innerHTML = "";
+  message.className = "fine-print";
+  message.textContent = "Looking for clear, openly licensed pictures and checking each one. This takes about 10 to 30 seconds.";
+  try {
+    const { pictures } = await api("/api/pictures/search", { method: "POST", body: JSON.stringify({ topic }) });
+    state.foundTopic = topic;
+    $("#find-results").innerHTML = pictures.map((picture, index) => `
+      <label class="find-card">
+        <input type="radio" name="found-picture" value="${escapeHtml(picture.id)}" ${index === 0 ? "checked" : ""}>
+        <img src="${escapeHtml(picture.preview_url)}" alt="${escapeHtml(picture.title)}" loading="lazy">
+        <span class="find-title">${escapeHtml(picture.title.replace(/\.[a-z]+$/i, ""))}</span>
+        <small>${escapeHtml(picture.credit)}${picture.source_url ? ` · <a href="${escapeHtml(picture.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</small>
+      </label>`).join("");
+    state.foundPicture = pictures[0]?.id || "";
+    message.textContent = `Pick the picture to explain (${pictures.length} found).`;
+  } catch (error) {
+    message.className = "fine-print form-error";
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Find pictures";
+  }
+}
+$("#find-button").onclick = findPictures;
+$("#find-topic").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    findPictures();
+  }
+});
+$("#find-results").addEventListener("change", (event) => {
+  if (event.target.name === "found-picture") state.foundPicture = event.target.value;
+});
+
 $("#explain-form").onsubmit = async (event) => {
   event.preventDefault();
+  const finding = pictureSource() === "find";
   const file = $("#picture-file").files[0];
-  if (!file) {
+  if (finding && !state.foundPicture) {
+    alert($("#find-topic").value.trim() ? "Press Find pictures, then pick one." : "Type what the picture should show, then press Find pictures.");
+    return;
+  }
+  if (!finding && !file) {
     alert("Choose a picture first.");
     return;
   }
@@ -964,8 +1024,10 @@ $("#explain-form").onsubmit = async (event) => {
   label.textContent = "Uploading...";
   try {
     const data = new FormData();
-    data.append("image", file);
-    data.append("prompt", $("#explain-prompt").value.trim());
+    if (finding) data.append("picture_id", state.foundPicture);
+    else data.append("image", file);
+    data.append("prompt", $("#explain-prompt").value.trim()
+      || (finding && state.foundTopic ? `Explain ${state.foundTopic} part by part.` : ""));
     data.append("mode", $('input[name="explain-mode"]:checked').value);
     data.append("length", $('input[name="explain-length"]:checked').value);
     data.append("language", $("#explain-language").value.trim() || "English");
@@ -975,6 +1037,10 @@ $("#explain-form").onsubmit = async (event) => {
     event.target.reset();
     restoreLanguage();
     showPicturePreview(null);
+    $("#find-results").innerHTML = "";
+    $("#find-message").classList.add("hidden");
+    state.foundPicture = "";
+    syncPictureSource();
     go(`#/lesson/${queued.job_id}`);
   } catch (error) {
     alert(error.message);
@@ -1014,6 +1080,12 @@ function renderPictureResult(job) {
   }).join("");
   $("#picture-map").innerHTML = imageId
     ? `<img src="/api/images/${encodeURIComponent(imageId)}" alt="Your picture">${boxes}`
+    : "";
+  const credit = result?.picture_credit || (job.request || {}).picture_credit;
+  const source = result?.picture_source || (job.request || {}).picture_source;
+  $("#picture-credit").classList.toggle("hidden", !credit);
+  $("#picture-credit").innerHTML = credit
+    ? `${escapeHtml(credit)}${source ? ` · <a href="${escapeHtml(source)}" target="_blank" rel="noopener">source</a>` : ""}`
     : "";
   $("#picture-parts").innerHTML = parts.map((part, index) => `<li data-part="${index}">
       <strong>${escapeHtml(part.name)}</strong>

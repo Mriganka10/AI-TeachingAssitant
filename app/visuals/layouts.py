@@ -463,7 +463,7 @@ def venn(spec: dict, _work: Path) -> Scene:
             pts = [centres[k] for k in members]
             px, py = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
             if len(members) == 2 and three:
-                third = centres[[j for j in range(3) if j not in members][0]]
+                third = centres[next(j for j in range(3) if j not in members)]
                 dx, dy = px - third[0], py - third[1]
                 length = math.hypot(dx, dy) or 1
                 px, py = px + dx / length * 40, py + dy / length * 40

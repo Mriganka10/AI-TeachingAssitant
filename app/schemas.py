@@ -212,3 +212,9 @@ class MathsQuestion(BaseModel):
 
 class PracticeAnswer(BaseModel):
     answer: str = Field(min_length=1, max_length=200)
+
+
+class PictureSearch(BaseModel):
+    """A topic to find a picture for, for the picture explainer."""
+
+    topic: str = Field(min_length=2, max_length=200)
