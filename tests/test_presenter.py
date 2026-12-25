@@ -96,7 +96,7 @@ def test_frames_leave_room_for_the_presenter(tmp_path: Path) -> None:
                        takeaway="A short key idea.")
     final = render_scene_stages(scene, tmp_path, index=1, total=2)[-1]
     with Image.open(final) as frame:
-        x, y = presenter.BADGE_POSITION
+        x, _y = presenter.BADGE_POSITION
         # The key-idea banner (dark) stops before the badge area.
         assert frame.getpixel((x + 60, 596))[0] > 200
         assert frame.getpixel((400, 596))[0] < 40

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 import sys
@@ -27,6 +28,8 @@ from app.core import labels, languages
 from app.core.config import settings
 from app.core.labels import T
 from app.core.openai_client import create_openai_client
+
+logger = logging.getLogger(__name__)
 
 FRAME_WIDTH = 1280
 FRAME_HEIGHT = 720
@@ -495,6 +498,7 @@ def generate_teaching_video_plan(
         },
     }
     last_issues: list[str] = []
+    fallback = None  # a plan that is only a little short, kept in case the retry is worse
     for attempt in range(2):
         if attempt:
             request_payload = {
@@ -520,6 +524,11 @@ def generate_teaching_video_plan(
             maximum_words=maximum_words,
             teaching_package=audience_package,
         ) + _figure_issues(plan, figures)
+        short_only = bool(last_issues) and all(issue.startswith("Narration has ") for issue in last_issues)
+        words = sum(languages.count_words(_text(scene.get("narration"))) for scene in plan.get("scenes") or []
+                    if isinstance(scene, dict)) if isinstance(plan, dict) else 0
+        if short_only and words >= 0.85 * minimum_words and fallback is None:
+            fallback = plan
         if not last_issues:
             if settings.video_script_review_enabled:
                 plan = _review_video_plan(
@@ -531,6 +540,9 @@ def generate_teaching_video_plan(
                     teaching_package=audience_package,
                 )
             return _plan_to_scenes(plan, figures)
+    if fallback is not None:
+        logger.info("Teaching-video script is a little short (%s); using it.", " ".join(last_issues))
+        return _plan_to_scenes(fallback, figures)
     raise RuntimeError("The teaching-video script failed quality checks: " + " ".join(last_issues))
 
 

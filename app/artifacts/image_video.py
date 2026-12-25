@@ -318,6 +318,11 @@ def _background(analysis: dict, fonts: dict):
     draw.text((44, 26), title, font=fonts["title"], fill=WHITE)
     note = T("AI explanation · check important facts with your teacher")
     draw.text((PANEL[2] - draw.textlength(note, font=fonts["note"]), 34), note, font=fonts["note"], fill=MUTED)
+    if analysis.get("picture_credit"):
+        # A found picture's licence (CC BY, CC BY-SA) requires its credit wherever it is shown, so
+        # it sits on every frame, in the gap between the top line and the picture.
+        credit = _fit(draw, analysis["picture_credit"], fonts["note"], 700)
+        draw.text((PANEL[2] - draw.textlength(credit, font=fonts["note"]), 55), credit, font=fonts["note"], fill=MUTED)
     draw.rounded_rectangle(PANEL, radius=18, fill=PANEL_FILL)
     return image
 

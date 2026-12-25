@@ -102,7 +102,7 @@ class Settings(BaseSettings):
     veo_model: str = "veo-3.1-lite-generate-preview"
     veo_resolution: str = "720p"
     veo_timeout_seconds: int = 420
-    # "omni" (Gemini Omni Flash, the current model) or "veo" (retired preview models).
+    # "omni" (Gemini Omni Flash, the current model) or "veo" (Veo 3.1 preview, shut down 22 Oct 2026).
     video_motion_provider: str = "omni"
     veo_poll_interval_seconds: int = 10
     # Student picture explainer: a student uploads one picture and asks a question; the video
@@ -120,7 +120,7 @@ class Settings(BaseSettings):
     student_video_locator: str = "auto"
     gemini_locator_model: str = "gemini-3.8-flash"
     student_video_max_motion_clips: int = 4
-    omni_model: str = "gemini-omni-1.1-flash"
+    omni_model: str = "gemini-omni-1.2-flash"
     omni_resolution: str = "720p"
     omni_timeout_seconds: int = 600
     omni_poll_interval_seconds: int = 8

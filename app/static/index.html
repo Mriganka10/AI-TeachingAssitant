@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Professor AI · Teaching and Research Workspace</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261215-classroom">
+  <link rel="stylesheet" href="/static/styles.css?v=20261225-find-picture">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
@@ -445,7 +445,7 @@
             <div>
               <span class="overline">PICTURE EXPLAINER</span>
               <h2>Explain a picture</h2>
-              <p>Upload a diagram, map, painting, chart or photo and ask what you want to understand. You get a narrated video that tours the picture part by part.</p>
+              <p>Upload a diagram, map, painting, chart or photo, or type a topic and we find a picture for you. You get a narrated video that tours the picture part by part.</p>
             </div>
           </div>
 
@@ -453,7 +453,22 @@
             <form id="explain-form" class="lesson-form">
               <fieldset class="form-card">
                 <legend><b>1</b> Your picture</legend>
-                <label class="drop-zone" id="picture-drop">
+                <div class="segmented two" role="radiogroup" aria-label="Where the picture comes from">
+                  <label><input type="radio" name="picture-source" value="upload" checked><span>Upload my picture</span></label>
+                  <label><input type="radio" name="picture-source" value="find"><span>Find a picture for me</span></label>
+                </div>
+                <div data-picture-source="find" class="hidden">
+                  <label class="field">What should the picture show?
+                    <div class="find-row">
+                      <input id="find-topic" maxlength="200" placeholder="e.g. human brain anatomy · water cycle · parts of a flower" autocomplete="off">
+                      <button class="secondary-button" type="button" id="find-button">Find pictures</button>
+                    </div>
+                    <small class="field-hint">We search openly licensed pictures on Wikimedia Commons and check each one shows your topic. The picture's credit appears in the video.</small>
+                  </label>
+                  <p id="find-message" class="fine-print hidden" role="status"></p>
+                  <div id="find-results" class="find-results" role="radiogroup" aria-label="Pick a picture"></div>
+                </div>
+                <label class="drop-zone" id="picture-drop" data-picture-source="upload">
                   <input id="picture-file" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
                   <img id="picture-preview" class="picture-preview hidden" alt="">
                   <span class="drop-icon" id="picture-icon">⇪</span>
@@ -1002,6 +1017,7 @@
             <div class="panel picture-map-panel">
               <h3>Labelled picture</h3>
               <div id="picture-map" class="picture-map"></div>
+              <p class="picture-credit hidden" id="picture-credit"></p>
               <ol id="picture-parts" class="picture-parts"></ol>
             </div>
           </div>
@@ -1247,6 +1263,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261215-classroom"></script>
+  <script src="/static/app.js?v=20261225-find-picture"></script>
 </body>
 </html>

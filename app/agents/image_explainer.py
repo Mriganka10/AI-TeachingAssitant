@@ -182,9 +182,18 @@ def analyze_image(
     else:
         if not settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required. Configure it as an environment variable.")
-        analysis, model = _request_analysis(
-            prepared, prompt=prompt, plan=plan, max_parts=max_parts, language=language
-        )
+        try:
+            analysis, model = _request_analysis(
+                prepared, prompt=prompt, plan=plan, max_parts=max_parts, language=language
+            )
+        except (RuntimeError, TypeError) as exc:
+            # A reply cut short or not valid JSON happens now and then; one fresh try usually works.
+            if "OPENAI_API_KEY" in str(exc):
+                raise
+            logger.info("Picture explanation retried: %s", exc)
+            analysis, model = _request_analysis(
+                prepared, prompt=prompt, plan=plan, max_parts=max_parts, language=language
+            )
     analysis = clean_analysis(analysis, max_parts=max_parts)
     if settings.llm_service_mode.lower() != "mock" and _use_gemini_locator():
         analysis = refine_boxes(prepared, analysis)

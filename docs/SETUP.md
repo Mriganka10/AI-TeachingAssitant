@@ -71,10 +71,10 @@ VIDEO_ANIMATION_REPAIR_ATTEMPTS=1
 VIDEO_CINEMATIC_CLIPS=false
 VIDEO_MAX_CINEMATIC_CLIPS=2
 VIDEO_CINEMATIC_SECONDS=8
-VEO_MODEL=veo-3.1-lite-generate-preview
-VEO_RESOLUTION=720p
-VEO_TIMEOUT_SECONDS=420
-VEO_POLL_INTERVAL_SECONDS=10
+VIDEO_MOTION_PROVIDER=omni
+OMNI_MODEL=gemini-omni-1.2-flash
+OMNI_RESOLUTION=720p
+OMNI_TIMEOUT_SECONDS=600
 RESEARCH_MAX_MANUSCRIPT_CHARS=220000
 RESEARCH_RELATED_CONTEXT_CHARS=40000
 RESEARCH_REVISION_WORKERS=4
@@ -125,14 +125,15 @@ Video quality settings (all optional):
   Installing LaTeX (`texlive-latex-base texlive-latex-extra texlive-fonts-recommended dvisvgm`)
   lets animations typeset formulas; without it they write formulas as plain text.
 
-- `VIDEO_CINEMATIC_CLIPS=true` brings a few picture scenes to life with short Veo clips (the
-  opening scene first): the scene's illustration is the first frame and gently moves while the
-  narrator speaks. It uses the same `GEMINI_API_KEY` and needs illustrations to be on. It is off
-  by default because it is billed per second of video: with the default Lite model at 720p, an
-  8-second clip is about $0.40, so the default cap of 2 clips adds about $0.80 per video. Check
-  current Gemini API prices before changing `VEO_MODEL` (Fast and standard Veo cost more). Clips
-  generate while narration is recorded; any clip not ready within `VEO_TIMEOUT_SECONDS`, or that
-  fails, leaves the still picture. `VIDEO_CINEMATIC_SECONDS` can be 4, 6 or 8.
+- `VIDEO_CINEMATIC_CLIPS=true` brings a few picture scenes to life with short Gemini Omni Flash
+  clips (the opening scene first): the scene's illustration gently moves while the narrator
+  speaks. It applies only to `VIDEO_STYLE=classic`; sketch videos (the default) never make them.
+  It uses the same `GEMINI_API_KEY` (with billing) and needs illustrations to be on. It is billed
+  per second of video, about $0.07 a second at 720p on Omni 1.2 Flash, so the default cap of 2
+  clips adds roughly $1 per video. Check current Gemini API prices first. Clips generate while
+  narration is recorded; any clip not ready within `OMNI_TIMEOUT_SECONDS`, or that fails, leaves
+  the still picture. The Veo 3.1 preview models (`VEO_*` settings) were shut down on 22 October
+  2026.
 
 Docker images include animations by default. Build with `--build-arg WITH_ANIMATIONS=false` for
 a smaller image without them, or `--build-arg WITH_LATEX=true` to add LaTeX.

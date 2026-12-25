@@ -1696,7 +1696,6 @@ def _guide_says(c: SlideCanvas, label: str, text: str, x: float, y: float, *, to
     """The guide with a speech bubble: used for warnings and quick checks.
 
     By default the guide stands under the bubble; `beside` puts the guide to its left."""
-    p = c.palette
     if beside:
         bubble_h = min(1.9, max(1.2, 0.75 + text_height(text, width - 0.5, 16)))
         person = draw_guide(c, x - 2.1, SLIDE_HEIGHT - 0.45 - 2.4, 2.4, pose="wave")

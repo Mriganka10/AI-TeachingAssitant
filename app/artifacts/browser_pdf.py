@@ -132,10 +132,9 @@ def html_to_pdf(html_file: Path, pdf_file: Path, *, timeout: float | None = None
         if sys.platform.startswith("linux") and hasattr(os, "geteuid") and os.geteuid() == 0:
             command.insert(1, "--no-sandbox")  # Chrome refuses to start as root otherwise
         try:
-            completed = subprocess.run(  # noqa: S603 - fixed arguments, no shell
+            completed = subprocess.run(
                 command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
                 timeout=timeout,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

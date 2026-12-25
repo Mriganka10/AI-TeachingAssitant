@@ -1,6 +1,7 @@
 import json
 import logging
 import mimetypes
+import re
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,6 +47,7 @@ from app.schemas import (
     MathsQuestion,
     OTPRequest,
     OTPVerify,
+    PictureSearch,
     PortalSwitch,
     PracticeAnswer,
     ResearchRequest,
@@ -351,7 +353,8 @@ def research_agent(
 async def image_explainer_agent(
     background_tasks: BackgroundTasks,
     request: Request,
-    image: UploadFile = File(...),
+    image: UploadFile | None = File(None),
+    picture_id: str = Form("", max_length=40),
     prompt: str = Form("", max_length=1000),
     mode: ExplainerMode = Form("camera"),
     length: ExplainerLength = Form("standard"),
@@ -359,21 +362,36 @@ async def image_explainer_agent(
     user: CurrentUser = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Students and teachers upload one picture and ask about it; the video tours it part by part."""
+    """Students and teachers upload one picture, or pick one found for a topic
+    (POST /api/pictures/search), and ask about it; the video tours it part by part."""
+    from app.agents.picture_finder import PictureSearchError, load_found
+
     require_teaching_or_student(user)
     if not settings.student_video_enabled:
         raise HTTPException(status_code=503, detail="The picture explainer is switched off.")
-    suffix = Path(image.filename or "").suffix.lower()
-    if suffix not in IMAGE_TYPES:
-        raise HTTPException(status_code=415, detail="Upload a PNG, JPG or WEBP picture.")
-    size_limit = settings.student_image_max_mb * 1024 * 1024
-    content = await image.read(size_limit + 1)
-    if len(content) > size_limit:
-        raise HTTPException(
-            status_code=413, detail=f"The picture is larger than {settings.student_image_max_mb} MB."
-        )
-    if not content:
-        raise HTTPException(status_code=422, detail="The picture is empty.")
+    found: dict = {}
+    if picture_id:
+        try:
+            found_path, found = load_found(picture_id)
+        except PictureSearchError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        content, suffix = found_path.read_bytes(), ".jpg"
+        filename = (re.sub(r"[^\w\- ]+", "", Path(found.get("title") or "picture").stem)[:80].strip() or "picture") + ".jpg"
+    else:
+        if image is None or not image.filename:
+            raise HTTPException(status_code=422, detail="Upload a picture, or find one for your topic.")
+        suffix = Path(image.filename or "").suffix.lower()
+        if suffix not in IMAGE_TYPES:
+            raise HTTPException(status_code=415, detail="Upload a PNG, JPG or WEBP picture.")
+        size_limit = settings.student_image_max_mb * 1024 * 1024
+        content = await image.read(size_limit + 1)
+        if len(content) > size_limit:
+            raise HTTPException(
+                status_code=413, detail=f"The picture is larger than {settings.student_image_max_mb} MB."
+            )
+        if not content:
+            raise HTTPException(status_code=422, detail="The picture is empty.")
+        filename = Path(image.filename or f"picture{suffix}").name
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temp:
         temp.write(content)
         temp_path = Path(temp.name)
@@ -383,7 +401,7 @@ async def image_explainer_agent(
             tenant_id=user.tenant_id,
             uploaded_by=user.email,
             collection="student_images",
-            filename=Path(image.filename or f"picture{suffix}").name,
+            filename=filename,
             content_type=IMAGE_TYPES[suffix],
             size_bytes=len(content),
             checksum_sha256=checksum(temp_path),
@@ -401,12 +419,43 @@ async def image_explainer_agent(
     payload = {
         "image_document_id": document.id,
         "image_filename": document.filename,
-        "prompt": prompt.strip(),
+        "prompt": prompt.strip() or (f"Explain {found['topic']} part by part." if found.get("topic") else ""),
         "mode": mode,
         "length": length,
         "language": normalize_language(language),
     }
+    if found:
+        # Open licences (CC BY, CC BY-SA) require the credit wherever the picture is shown.
+        payload.update({"picture_credit": found.get("credit", ""), "picture_source": found.get("source_url", ""),
+                        "topic": found.get("topic", "")})
     return _enqueue_agent("image_explainer", payload, background_tasks, request, user, db)
+
+
+@router.post("/pictures/search")
+def search_pictures(body: PictureSearch, user: CurrentUser = Depends(current_user)):
+    """Openly licensed pictures for a topic, checked by AI, for the picture explainer to tour."""
+    from app.agents.picture_finder import PictureSearchError, find_pictures
+    from app.agents.structured import StructuredCallError
+
+    require_teaching_or_student(user)
+    try:
+        found = find_pictures(body.topic)
+    except PictureSearchError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except StructuredCallError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"pictures": [{**item, "preview_url": f"/api/pictures/{item['id']}"} for item in found]}
+
+
+@router.get("/pictures/{found_id}")
+def found_picture(found_id: str, user: CurrentUser = Depends(current_user)):
+    from app.agents.picture_finder import PictureSearchError, load_found
+
+    try:
+        path, _ = load_found(found_id)
+    except PictureSearchError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
 def _check_picture(path: Path) -> None:
@@ -995,7 +1044,7 @@ def run_agent_job(job_id: str) -> None:
                 "video_warning": video_warning,
             },
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any failure marks the job failed instead of losing it
         db.rollback()
         job = db.get(AgentJob, job_id)
         if not job:
@@ -1059,6 +1108,11 @@ def _run_image_explainer(db: Session, job: AgentJob) -> None:
             job.model = model
             job.status = "content_ready"
             job.error_message = None
+            db.commit()
+        if payload.get("picture_credit") and not analysis.get("picture_credit"):
+            analysis = {**analysis, "picture_credit": payload["picture_credit"],
+                        "picture_source": payload.get("picture_source", "")}
+            job.result_payload = analysis
             db.commit()
         name = _safe_stem(analysis.get("title") or "picture") + "-explained.mp4"
         video_path, warning = create_image_explainer_video(
@@ -1303,8 +1357,6 @@ def _run_grading(db: Session, job: AgentJob) -> None:
 
 
 def _safe_stem(value: str) -> str:
-    import re
-
     stem = re.sub(r"[^A-Za-z0-9]+", "-", value).strip("-").lower()
     return stem[:60] or "picture"
 

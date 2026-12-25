@@ -9,9 +9,9 @@ complete lesson:
   model answers, Bloom's mapping, assignments with rubrics, and a "Before You Teach" checklist.
 - **Student slides** (PPTX): native, editable PowerPoint with a diagram for every section,
   drawn icons, worked examples, knowledge checks with answer slides, transitions and animations.
-- **Optional narrated video** (MP4): diagrams build up step by step while the lesson is explained,
-  with captions, optional illustrations (Gemini), optional Manim animations for maths and
-  science scenes, and optional short Veo motion clips for picture scenes.
+- **Optional narrated video** (MP4): by default a hand-drawn "sketch" lesson on grid paper with one
+  narrator, one colour per subject, pictures drawn by Gemini and text written by the app; optional
+  Manim animations for maths and science scenes, and optional short Gemini Omni Flash motion clips.
 
 **Research Paper Assistant.** From one uploaded manuscript (PDF or Word) it prepares:
 
@@ -21,7 +21,10 @@ complete lesson:
   reproducibility checks, a reporting-guideline checklist (CONSORT, PRISMA, STROBE and others),
   research gaps, literature positioning against the professor's own research library (and,
   optionally, recent web sources), title and abstract advice, venue fit, a prioritised revision
-  plan and questions for the authors.
+  plan and questions for the authors. An evidence check looks up the paper's key claims in open
+  scholarly databases (OpenAlex, Crossref, Semantic Scholar, arXiv, Europe PMC, CourtListener) and
+  only accepts quotes found word for word. Reviews can use Claude (`ANTHROPIC_API_KEY`) with
+  OpenAI as the fallback.
 - **Revised paper** (DOCX and PDF, plus a Word copy with tracked changes): a journal-style
   revision planned from the review. Sections are rewritten in a scholarly register or expanded,
   missing sections (related work, limitations, open challenges) are added, comparison tables are
@@ -32,6 +35,10 @@ complete lesson:
 
 Content is written in plain, natural language, and exported files carry no tool or AI markers in
 their text or metadata.
+
+**Also in the workspace:** classroom tools (classes, live QR quizzes and class games, AI grading
+of single questions or whole question papers, maths from a photo), 3D models with point-and-ask
+explanations, and account pages for privacy (data download, account deletion, consent).
 
 ## Documentation
 
@@ -90,13 +97,18 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
 - Teacher and Researcher use the same staff account, so one email can use both the lesson and the
   paper-review tools. Teacher opens on Home; Researcher opens on Review a paper.
 - Student accounts are separate. A student can sign in with any email (Gmail included) and gets a
-  private workspace that no other account can see. Students see only the picture explainer.
+  private workspace that no other account can see. Students see the picture explainer, Solve
+  maths, their classes and assignments, 3D models, and Account and privacy.
   Teachers and researchers can use the picture explainer too (Explain a picture, Picture videos).
 - An email keeps its kind once it has signed in: a student email cannot open the teacher tools and
   the reverse. Use a different email for the other kind of account.
 
 The picture explainer (`POST /api/agents/image-explainer`), for students and teachers: upload one picture (PNG, JPG
-or WEBP) and asks a question. OpenAI's vision model finds the parts worth explaining and writes the
+or WEBP), or choose **Find a picture for me** and type a topic, and ask a question. Find a picture
+searches Wikimedia Commons for openly licensed pictures (public domain, CC0, CC BY, CC BY-SA), has
+the AI check each one really shows the topic, and offers up to four to pick from; the picture's
+credit is shown on every frame of the video and under the labelled picture, as those licences
+require. OpenAI's vision model finds the parts worth explaining and writes the
 narration; the video then tours the picture in a 3D-style camera: it orbits the picture, flies to
 each part, tilts the view in perspective, dims everything else and names the part. A side panel
 shows short facts and a mini-map. Narration uses the same voice settings as the lesson videos.
@@ -136,29 +148,72 @@ type the code) and join. Inside the class the teacher shares lessons, picture vi
 quizzes, and sets assignments. Students only ever get a lesson's slides and video, never the
 teacher's guide. Joining can be paused, the link replaced, and students removed.
 
-**Live QR quiz.** On Live quizzes, the AI writes questions on a topic in any language, or they are
-taken from a lesson's quiz, or typed in. The teacher checks and edits them, then opens the quiz
-and shows the QR code (full-screen for a projector). Students scan it and answer on their phones
-at `/q/<code>` with only their name - no sign-in. Options are shuffled per phone, answers are
-checked on the server, and the right answers with explanations appear after submitting. The
-teacher's screen shows answers arriving, the percentage right per question, the most common wrong
-answer, and a ranking (names can be hidden), with a CSV of results.
+**Live QR quiz.** On Live quizzes, the AI writes questions on a topic in any language, from a
+photo of a textbook page or a PDF, Word or uploaded file (it asks only about what is in it), or
+they are taken from a lesson's quiz, or typed in. Question types: multiple choice, true or false,
+and number answers (with an allowed error and a unit). Maths written between `$` signs, such as
+`$x^2 + 3x = 10$`, shows as a formula on phones and the projector. Students answer on their
+phones at `/q/<code>` with only their name - no sign-in. A quiz runs in one of two modes:
 
-**AI grading.** Two ways in:
+- *Class game* (projector): the teacher's screen shows the QR code and the names as students
+  join, then one question at a time with a countdown and coloured, shaped answer tiles. Faster
+  right answers score more (1000 down to 500 points). After each question it shows the right
+  answer, how many picked each option and a top-5 leaderboard, and it ends with a podium. The
+  answer is shown by itself when time runs out or everyone has answered; Space or Enter moves on.
+  Times are measured on the server.
+- *Self-paced*: students answer every question at their own pace; options are shuffled per phone
+  and the right answers with explanations appear after submitting.
+
+Either way the teacher sees the percentage right per question, the most common wrong answer (or
+wrong numbers), and a ranking (names can be hidden), with a CSV of results.
+
+**AI grading.** Mark one question or a whole question paper (Q1 5 marks, Q2 10 marks ..., each
+with an optional model answer and marking scheme). A student's script is read as a whole:
+answers can be in any order and run over several pages. Ways in:
 - *Grade answers* page: upload answer sheets (photos, scanned PDFs, Word or text), one file per
-  student or "Name page 1.jpg", "Name page 2.jpg" for several pages.
-- *Assignments* in a class: students submit typed answers or photos; the teacher clicks "Mark all
-  with AI".
-One marking scheme is fixed for the batch (the teacher's, or one drafted by AI from the question
-and model answer), so every student is marked the same way. Each answer gets marks per criterion,
-feedback, strengths and points to improve; handwriting is read and shown so the teacher can check
-it; unclear answers are flagged. The teacher can change any mark (kept even if AI marks again) and
-chooses when to release marks to students. Output: a CSV marks sheet and a Word file with one
-feedback page per student.
+  student or "Name page 1.jpg", "Name page 2.jpg" for several pages - or **one scanned PDF of the
+  whole class** (up to 400 pages), split into students by the name or roll number on each
+  script's first page, or by a fixed number of pages per student. The teacher can open any
+  student's pages next to their marks.
+- *Assignments* in a class (one question or a question paper): students submit typed answers or
+  photos; the teacher clicks "Mark all with AI".
+One marking scheme per question is fixed for the batch (the teacher's, or one drafted by AI), so
+every student is marked the same way. Each answer gets marks per question and per criterion,
+which page each answer is on, feedback, strengths and points to improve; handwriting is read and
+shown so the teacher can check it; unclear answers are flagged. A **class report** shows the
+spread of marks, each question's average and weakest part, the common mistakes (with about how
+many students made each and how to re-teach it) and steps for the next lesson. The teacher can
+change any mark (kept even if AI marks again) and chooses when to release marks; students then
+see each question's marks and comment next to their own pages. Output: a CSV marks sheet and a
+Word file with the class report and one feedback page per student.
 
 **Maths from a photo.** *Solve maths* (students and teachers): a photo of handwritten or printed
 maths becomes clean equations (shown as MathML, copyable as LaTeX), a step-by-step solution in the
 chosen language, the final answer, a check of the student's own working, and two practice problems.
+Students can ask "I don't get this step" under any step, or any other question about the
+solution, and type their answers to the practice problems to get right or wrong with a hint.
+Plain number answers are checked without calling the AI.
+
+**3D models.** Teachers, researchers and students can upload a `.glb`, `.stl` or `.obj` model (up
+to `MODEL3D_MAX_MB`, 100 MB by default) and look at it in the browser: turn, zoom, part names on
+hover, show one part alone, wireframe, and an "Open up" slider that pulls the parts apart.
+*Point and ask*: click a spot and the AI explains that part, in the chosen language. With
+`STABILITY_API_KEY` set, a model can also be made from a photo (Stability AI Stable Fast 3D). Each
+person sees only their own models.
+
+## Account and privacy
+
+The *Account and privacy* page shows this month's use at the institution (for information; nothing
+is limited or charged), a **Download my data** ZIP, and **Delete my account**, which erases the
+person's uploads, generated files, answers and consents and replaces their email with a code in the
+audit log. Everyone accepts the privacy notice (`/privacy`, filled from `COMPANY_NAME` and
+`PRIVACY_CONTACT_EMAIL`) once; learners under 18 also give a parent or guardian's name, email and
+agreement. The notice is a template: have it reviewed by a lawyer before launch. Guardian consent
+is recorded as the student's declaration, not verified with the parent.
+
+Operations: `/health/ready` checks the database, `/metrics` serves Prometheus metrics behind
+`METRICS_TOKEN`, an *Admin* page (for `ADMIN_EMAILS`) shows users, jobs, failures and use, and
+`SENTRY_DSN` turns on error reporting.
 
 Phones must be able to reach the app for quizzes and class links: set `PUBLIC_APP_URL` (see
 `.env.example`).
@@ -170,23 +225,36 @@ Phones must be able to reach the app for quizzes and class links: set `PUBLIC_AP
 - `POST /api/documents`, `GET /api/documents` (teacher and researcher accounts)
 - `POST /api/agents/teaching` — enqueue a lesson job
 - `POST /api/agents/research` — enqueue a manuscript review (upload the paper first)
-- `POST /api/agents/image-explainer` — student picture video (multipart: `image`, `prompt`, `mode`
-  camera or motion, `length` short, standard or detailed); `GET /api/images/{id}` returns the picture
-- `POST /api/agents/equation` — maths photo (multipart: `image`, `prompt`, `language`)
+- `POST /api/agents/image-explainer` — student picture video (multipart: `image` or `picture_id`,
+  `prompt`, `mode` camera or motion, `length` short, standard or detailed); `GET /api/images/{id}`
+  returns the picture; `POST /api/pictures/search` (`{"topic"}`) finds openly licensed pictures and
+  `GET /api/pictures/{id}` shows one
+- `POST /api/agents/equation` — maths photo (multipart: `image`, `prompt`, `language`);
+  `POST /api/maths/{job_id}/ask` (follow-up question, optional `step`),
+  `POST /api/maths/{job_id}/practice/{index}` (check a practice answer)
 - `POST /api/agents/grading` — mark uploaded answer sheets (multipart: `question`, `model_answer`,
-  `rubric`, `max_marks`, `language`, `files`)
+  `rubric`, `max_marks`, `language`, `files`; or `paper` as JSON for a question paper; `scan=true`
+  and `pages_per_student` for one scanned PDF of the class); `GET /api/jobs/{job_id}/pages/{n}`
+  returns a scanned page
 - Classes: `POST/GET /api/classes`, `GET/PATCH /api/classes/{id}`, `POST /api/classes/{id}/new-link`,
   `GET /api/classes/{id}/qr.png`, `POST /api/classes/join`, `POST /api/classes/{id}/shares`,
   `POST /api/classes/{id}/assignments`
-- Quizzes: `POST/GET /api/quizzes`, `GET/PATCH/DELETE /api/quizzes/{id}`,
-  `POST /api/quizzes/{id}/open|close|restart`, `GET /api/quizzes/{id}/qr.png`,
-  `GET /api/quizzes/{id}/results.csv`; phones: `GET /api/play/{code}`, `POST /api/play/{code}/join`,
-  `POST /api/play/{code}/submit`
+- Quizzes: `POST/GET /api/quizzes`, `POST /api/quizzes/from-material` (photo or file),
+  `GET/PATCH/DELETE /api/quizzes/{id}`, `POST /api/quizzes/{id}/open|close|restart`,
+  `GET /api/quizzes/{id}/qr.png`, `GET /api/quizzes/{id}/results.csv`; class game:
+  `POST /api/quizzes/{id}/live/start`, `GET /api/quizzes/{id}/live`,
+  `POST /api/quizzes/{id}/live/next|reveal|end`; phones: `GET /api/play/{code}`,
+  `POST /api/play/{code}/join`, `POST /api/play/{code}/submit`, game: `GET /api/play/{code}/live`,
+  `POST /api/play/{code}/answer`
 - Assignments: `GET/PATCH /api/assignments/{id}`, `POST /api/assignments/{id}/submit` (students),
   `POST /api/assignments/{id}/grade`, `PUT /api/submissions/{id}/grade`
+- 3D models: `GET /api/models/capabilities`, `GET/POST /api/models`, `GET /api/models/{id}/file`,
+  `DELETE /api/models/{id}`, `POST /api/models/{id}/ask`, `POST /api/models/from-photo`
+- Account: `GET /api/account`, `POST /api/account/consent`, `GET /api/account/export`,
+  `POST /api/account/delete`; `GET /api/admin/overview` (admins)
 - `GET /api/jobs`, `GET /api/jobs/{job_id}`, `GET /api/artifacts/{id}` (`?inline=true` to play a
   video in the page)
-- `GET /health`
+- `GET /health`, `GET /health/ready`, `GET /metrics` (with `METRICS_TOKEN`), `GET /privacy`
 
 Interactive API documentation is available at `/docs`.
 
@@ -248,6 +316,10 @@ autoscaling or instance replacement.
 ruff check .
 pytest
 ```
+
+Database changes ship as alembic migrations in `migrations/versions` (latest: `20261215_0005`);
+`alembic upgrade head` runs before the web service starts (see `Procfile` and `Dockerfile`). A local
+SQLite database made by the app also gets any new columns added when the server starts.
 
 ## Current production behavior and boundaries
 

@@ -16,6 +16,7 @@ places.
 from __future__ import annotations
 
 import base64
+import itertools
 import math
 from dataclasses import dataclass, field
 from html import escape
@@ -136,22 +137,22 @@ class Scene:
 
     # --- shapes ---------------------------------------------------------------------------
     def rect(self, x, y, w, h, *, fill="none", stroke="none", width=1.5, radius=0, opacity=1.0, dash=None):
-        self.ops.append(("rect", dict(x=x, y=y, w=w, h=h, fill=fill, stroke=stroke, width=width,
-                                      radius=radius, opacity=opacity, dash=dash)))
+        self.ops.append(("rect", {"x": x, "y": y, "w": w, "h": h, "fill": fill, "stroke": stroke, "width": width,
+                                      "radius": radius, "opacity": opacity, "dash": dash}))
 
     def circle(self, cx, cy, r, *, fill="none", stroke="none", width=1.5, opacity=1.0):
-        self.ops.append(("circle", dict(cx=cx, cy=cy, r=r, fill=fill, stroke=stroke, width=width,
-                                        opacity=opacity)))
+        self.ops.append(("circle", {"cx": cx, "cy": cy, "r": r, "fill": fill, "stroke": stroke, "width": width,
+                                        "opacity": opacity}))
 
     def polygon(self, points, *, fill="none", stroke="none", width=1.5, opacity=1.0):
-        self.ops.append(("polygon", dict(points=[tuple(p) for p in points], fill=fill, stroke=stroke,
-                                         width=width, opacity=opacity)))
+        self.ops.append(("polygon", {"points": [tuple(p) for p in points], "fill": fill, "stroke": stroke,
+                                         "width": width, "opacity": opacity}))
 
     def line(self, points, *, stroke, width=1.5, dash=None, arrow=False, arrow_start=False, head=11):
         points = [tuple(p) for p in points]
         if len(points) < 2:
             return
-        self.ops.append(("line", dict(points=points, stroke=stroke, width=width, dash=dash)))
+        self.ops.append(("line", {"points": points, "stroke": stroke, "width": width, "dash": dash}))
         if arrow:
             self.arrowhead(points[-2], points[-1], stroke, head)
         if arrow_start:
@@ -187,21 +188,21 @@ class Scene:
             top = y + (height - block.height) / 2
         elif height is not None and valign == "bottom":
             top = y + height - block.height
-        self.ops.append(("text", dict(x=x, y=top, block=block, color=color, align=align, width=width,
-                                      italic=italic)))
+        self.ops.append(("text", {"x": x, "y": top, "block": block, "color": color, "align": align, "width": width,
+                                      "italic": italic}))
         return block
 
     def image(self, x, y, w, h, path: str | Path, *, mode="contain", radius=0, svg_path=None):
         """A picture. `svg_path`, when given, is used in the SVG instead (sharp equations)."""
-        self.ops.append(("image", dict(x=x, y=y, w=w, h=h, path=str(path), mode=mode, radius=radius,
-                                       svg_path=str(svg_path) if svg_path else None)))
+        self.ops.append(("image", {"x": x, "y": y, "w": w, "h": h, "path": str(path), "mode": mode, "radius": radius,
+                                       "svg_path": str(svg_path) if svg_path else None}))
 
     # --- output ---------------------------------------------------------------------------------
     def to_svg(self) -> str:
         parts = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+            (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
             f'viewBox="0 0 {self.width:.0f} {self.height:.0f}" width="{self.width:.0f}" '
-            f'height="{self.height:.0f}" role="img" aria-label="{escape(self.alt, quote=True)}">',
+            f'height="{self.height:.0f}" role="img" aria-label="{escape(self.alt, quote=True)}">'),
             f'<rect width="100%" height="100%" fill="{self.background}"/>',
         ]
         family = _svg_family()
@@ -355,7 +356,7 @@ def _merge(canvas, layer):
 
 
 def _png_rect(canvas, op, s):
-    target, draw, layer = _layer(canvas, op["opacity"])
+    _target, draw, layer = _layer(canvas, op["opacity"])
     box = [op["x"] * s, op["y"] * s, (op["x"] + op["w"]) * s, (op["y"] + op["h"]) * s]
     fill = _rgba(op["fill"], op["opacity"] if layer is None else 1)
     outline = _rgba(op["stroke"])
@@ -420,7 +421,7 @@ def _png_line(canvas, op, s):
 
 def _dashed(draw, points, color, width, pattern):
     on, off = pattern
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+    for (x0, y0), (x1, y1) in itertools.pairwise(points):
         length = math.hypot(x1 - x0, y1 - y0)
         if not length:
             continue

@@ -147,21 +147,24 @@ Phase 2 animation layer (`app/artifacts/animations.py`):
   scene's entry transition ends, and holds its last image until the scene ends. The next scene
   enters from that final image.
 
-Phase 3 motion clips (`app/artifacts/cinematic.py`, off by default):
+Phase 3 motion clips (`app/artifacts/cinematic.py`, off by default, classic `VIDEO_STYLE` only;
+sketch videos never make them):
 
 - **When.** With `VIDEO_CINEMATIC_CLIPS=true`, `GEMINI_API_KEY` and illustrations on, the planner
   writes a one-sentence `cinematic` motion description for the title scene and a few
   `illustration` scenes (calm movement of the same picture only, no text or new objects). Up to
   `VIDEO_MAX_CINEMATIC_CLIPS` scenes get a clip, the opening scene first.
-- **Generation.** Each request goes to Veo (`VEO_MODEL`, default `veo-3.1-lite-generate-preview`)
-  through the Gemini API `predictLongRunning` call, with the scene's illustration as the first
-  frame so the clip matches the still. If the model rejects the image, the request is retried as
-  text only. Requests start right after the illustrations, run two at a time in the background
-  while narration is recorded, and are polled until done.
+- **Generation.** With `VIDEO_MOTION_PROVIDER=omni` (the default) each request goes to Gemini Omni
+  Flash (`OMNI_MODEL`, default `gemini-omni-1.2-flash`) through the Interactions API
+  (`app/artifacts/omni.py`): image-to-video at `OMNI_RESOLUTION` (720p), 16:9, with the scene's
+  illustration as the picture so the clip matches the still; the clip length is Omni's default.
+  Google shut down the Veo 3.1 preview models on 22 October 2026, so the older `veo` provider
+  (`VEO_MODEL`, `predictLongRunning`) no longer works. Requests start right after the
+  illustrations, run in the background while narration is recorded, and are polled until done.
 - **Safety.** A negative prompt excludes text, logos and talking people. Downloads must be HTTPS,
   and the API key is not forwarded if a download redirects to another host.
 - **Verification and fallback.** Each clip must be non-blank and moving. A clip that fails,
-  is filtered, or is not ready by `VEO_TIMEOUT_SECONDS` is skipped and the scene keeps its still
+  is filtered, or is not ready by `OMNI_TIMEOUT_SECONDS` is skipped and the scene keeps its still
   picture. Leaving the video early cancels clips that have not started.
 - **Composition.** The clip is cropped to fill the picture frame with the same rounded corners,
   starts when the scene's entry transition ends, plays without its own audio, and is slowed by
