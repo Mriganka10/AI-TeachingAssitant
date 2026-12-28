@@ -172,6 +172,8 @@ a row):
 - steps: a worked example. heading = the question; items = 2 to 5 steps (label = the step, short;
   detail = the result of the step). The narration says why each step happens.
 - formula: up to three LaTeX formulas in latex (from the package only) and text = what they mean.
+  Write subscripts as y_{i} (never yᵢ), and words inside a formula as \\text{correct predictions}.
+  Keep each formula short enough for one line; use \\frac{}{} for a ratio of words.
 - figure: use a ready figure from video_requirements.lesson_figures by setting figure_number;
   narration walks the viewer through what the figure shows.
 

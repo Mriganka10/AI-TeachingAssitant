@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     # Launch readiness (Phase 7): privacy, data rights and operations.
     # Comma-separated emails that may open the admin page.
     admin_emails: str = ""
+    # "personal": every teacher and researcher email has its own private workspace (default).
+    # "institution": staff with the same email domain share one workspace (the old behaviour).
+    staff_workspace: str = "personal"
     # Bump when the privacy notice changes; everyone is asked to accept the new version once.
     privacy_notice_version: str = "2026-12"
     privacy_contact_email: str = ""  # grievance officer / privacy contact shown in the notice

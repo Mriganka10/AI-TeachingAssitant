@@ -96,8 +96,16 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
 
 - Teacher and Researcher use the same staff account, so one email can use both the lesson and the
   paper-review tools. Teacher opens on Home; Researcher opens on Review a paper.
+- **Every account has a private workspace.** No other account sees its lessons, files, reviews,
+  quizzes, classes, grading or models, even with the same email domain (set
+  `STAFF_WORKSPACE=institution` to let staff of one domain share a workspace instead). Content
+  made before this change moves into its owner's workspace the first time they use the app.
+  Signing in reloads the page, and signing out clears what the browser kept for that account.
+- After the first sign-in, everyone is asked once for their name. Teachers and researchers are
+  greeted "Good morning, Professor <name>", students "Good morning, <name>"; the name is also used
+  on classes and live quizzes and can be changed under Account and privacy.
 - Student accounts are separate. A student can sign in with any email (Gmail included) and gets a
-  private workspace that no other account can see. Students see the picture explainer, Solve
+  private workspace too. Students see the picture explainer, Solve
   maths, their classes and assignments, 3D models, and Account and privacy.
   Teachers and researchers can use the picture explainer too (Explain a picture, Picture videos).
 - An email keeps its kind once it has signed in: a student email cannot open the teacher tools and

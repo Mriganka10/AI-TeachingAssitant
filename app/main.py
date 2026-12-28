@@ -48,6 +48,18 @@ if settings.sentry_dsn:  # optional error reporting; pip install sentry-sdk
         logging.getLogger(__name__).warning("SENTRY_DSN is set but sentry-sdk is not installed.")
 
 app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def private_responses(request, call_next):
+    """Account data must not be kept by the browser or a shared proxy: after one person signs out,
+    the next person on the same computer must never see it. Files that set their own caching
+    (pictures, scanned pages, downloads) keep it, as private."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/") and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Vary"] = "Cookie"
+    return response
 app.include_router(router)
 app.include_router(classroom_router)
 app.include_router(models3d_router)

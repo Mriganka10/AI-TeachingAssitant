@@ -19,6 +19,7 @@ import hmac
 import io
 import json
 import logging
+import re
 import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -48,6 +49,7 @@ from app.core.models import (
 )
 from app.core.storage import storage
 from app.core.usage import summary
+from app.schemas import NameUpdate
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -80,11 +82,43 @@ def account(user: CurrentUser = Depends(current_user), db: Session = Depends(get
     return {
         "email": user.email,
         "role": user.role,
+        "name": user.name,
         "usage": summary(db, user.tenant_id),
         "consent": consent_status(db, user),
         "is_admin": is_admin(user),
         "privacy_contact": settings.privacy_contact_email,
     }
+
+
+# Titles people often type before their name; the app adds "Professor" itself in greetings.
+_TITLES = re.compile(r"^(prof(essor)?|dr|mr|mrs|ms|miss|sir|smt|shri)\.?\s+", re.IGNORECASE)
+_NOT_IN_NAMES = re.compile(r"[0-9@/\\<>:;{}\[\]|_=+*#$%^&~`\"]")
+
+
+def clean_name(raw: str) -> str:
+    """A person's name as they typed it, tidied: any script (Bengali, Hindi, Latin...), no digits,
+    links or symbols, one space between words, no leading Prof./Dr."""
+    name = " ".join(str(raw).split())
+    for _ in range(2):
+        name = _TITLES.sub("", name).strip()
+    if not 2 <= len(name) <= 80 or _NOT_IN_NAMES.search(name) or not any(ch.isalpha() for ch in name):
+        raise HTTPException(status_code=422, detail="Type your name using letters, e.g. Sameer Sharma.")
+    return name
+
+
+@router.post("/api/account/name")
+def set_name(body: NameUpdate, request: Request, user: CurrentUser = Depends(current_user),
+             db: Session = Depends(get_db)):
+    """Save what the person wants to be called; shown in greetings and on their classes."""
+    name = clean_name(body.name)
+    row = db.get(User, user.id)
+    if row is None:  # local mode without sign-in
+        raise HTTPException(status_code=409, detail="Sign in to save your name.")
+    row.full_name = name
+    db.commit()
+    audit(db, tenant_id=user.tenant_id, actor_email=user.email, event_type="account.name_set",
+          status="success", request=request)
+    return {"name": name, "needs_name": False}
 
 
 class ConsentRequest(BaseModel):
@@ -135,7 +169,8 @@ def export_my_data(request: Request, user: CurrentUser = Depends(current_user), 
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         record = db.get(User, user.id)
         archive.writestr("profile.json", _safe_json({
-            "email": user.email, "role": user.role, "created_at": getattr(record, "created_at", None),
+            "email": user.email, "name": user.name, "role": user.role,
+            "created_at": getattr(record, "created_at", None),
             "last_login_at": getattr(record, "last_login_at", None)}))
         archive.writestr("consents.json", _safe_json([
             {"kind": c.kind, "version": c.version, "details": c.details, "given_at": c.given_at}
@@ -279,7 +314,8 @@ def admin_overview(user: CurrentUser = Depends(current_user), db: Session = Depe
                        .where(UsageEvent.created_at >= since).group_by(UsageEvent.kind)).all()
     return {
         "users": db.scalar(select(func.count()).select_from(User)) or 0,
-        "institutions": db.scalar(select(func.count(func.distinct(User.tenant_id)))) or 0,
+        # Every account has its own workspace now, so institutions are counted by email domain.
+        "institutions": len({email.split("@", 1)[-1].lower() for email in db.scalars(select(User.email))}),
         "jobs_7_days": [{"type": t, "status": s, "count": c} for t, s, c in jobs],
         "usage_7_days": [{"kind": k, "units": int(u or 0)} for k, u in usage],
         "recent_failures": [{"id": j.id, "type": j.agent_type, "tenant": j.tenant_id, "when": j.started_at,

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Professor AI · Teaching and Research Workspace</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261225-find-picture">
+  <link rel="stylesheet" href="/static/styles.css?v=20261228-names">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
@@ -97,7 +97,7 @@
 
         <div class="trust-note">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"></path></svg>
-          <span>Your workspace is private and kept separate from other institutions.</span>
+          <span>Your workspace is private: no other account can see your work.</span>
         </div>
       </div>
       <p class="legal">By continuing, you agree to the platform terms and privacy policy.</p>
@@ -140,7 +140,7 @@
 
       <div class="system-card">
         <span class="system-dot"></span>
-        <div><strong>Workspace ready</strong><small id="workspace-scope">Private to your institution</small></div>
+        <div><strong>Workspace ready</strong><small id="workspace-scope">Private to you</small></div>
       </div>
 
       <button id="logout" class="nav-item logout-button"><span class="nav-icon">↗</span><span>Sign out</span></button>
@@ -443,6 +443,7 @@
         <section class="page hidden" data-page="explain">
           <div class="page-head">
             <div>
+              <p class="student-greeting student-only" id="student-welcome"></p>
               <span class="overline">PICTURE EXPLAINER</span>
               <h2>Explain a picture</h2>
               <p>Upload a diagram, map, painting, chart or photo, or type a topic and we find a picture for you. You get a narrated video that tours the picture part by part.</p>
@@ -1174,9 +1175,17 @@
               <p>This month's use, and your data.</p>
             </div>
           </div>
+          <div class="panel account-name">
+            <h3>Your name</h3>
+            <form id="account-name-form" class="inline-form">
+              <input id="account-name" maxlength="80" autocomplete="name" placeholder="e.g. Sameer Sharma" aria-label="Your name">
+              <button class="secondary-button" type="submit">Save name</button>
+            </form>
+            <p id="account-name-note" class="fine-print">Shown in your greeting and on your classes.</p>
+          </div>
           <div class="preview-grid">
             <div class="panel">
-              <h3>This month at your institution</h3>
+              <h3>This month</h3>
               <p id="usage-note" class="fine-print"></p>
               <ul id="usage-list" class="usage-list"></ul>
             </div>
@@ -1202,6 +1211,18 @@
   </section>
 
   <!-- Privacy notice and (for learners) age / guardian consent, asked once per notice version -->
+  <div class="consent-backdrop hidden" id="name-dialog" role="dialog" aria-modal="true" aria-labelledby="name-title">
+    <form class="consent-card" id="name-form">
+      <h2 id="name-title">What should we call you?</h2>
+      <p id="name-why">Your name appears in your greeting and on your classes. You can change it later in Account and privacy.</p>
+      <label class="field">Your name
+        <input id="your-name" maxlength="80" autocomplete="name" placeholder="e.g. Sameer Sharma" required>
+      </label>
+      <p id="name-error" class="form-error hidden" role="alert"></p>
+      <button class="primary-button" type="submit"><span>Continue</span><b aria-hidden="true">→</b></button>
+    </form>
+  </div>
+
   <div class="consent-backdrop hidden" id="consent-dialog" role="dialog" aria-modal="true" aria-labelledby="consent-title">
     <form class="consent-card" id="consent-form">
       <h2 id="consent-title">Before you start</h2>
@@ -1263,6 +1284,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261225-find-picture"></script>
+  <script src="/static/app.js?v=20261228-names"></script>
 </body>
 </html>

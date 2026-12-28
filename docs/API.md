@@ -371,7 +371,8 @@ note to export `.glb`). Each person sees only their own models (404 for others).
 ## Account, Privacy and Operations
 
 ```http
-GET  /api/account                   email, role, usage this month, consent status, is_admin, privacy contact
+GET  /api/account                   email, role, name, usage this month, consent status, is_admin, privacy contact
+POST /api/account/name              {"name": "Sameer Sharma"} -> {"name", "needs_name": false}
 POST /api/account/consent           {"privacy_notice": true, "is_adult": false, "guardian_name": "...", "guardian_email": "...", "guardian_agrees": true}
 GET  /api/account/export            ZIP of the person's data (up to MAX_EXPORT_MB)
 POST /api/account/delete            {"confirm": "DELETE"} -> 204, signs out
@@ -380,6 +381,11 @@ GET  /privacy                       privacy notice
 GET  /health/ready                  database check
 GET  /metrics                       Prometheus text; needs "Authorization: Bearer <METRICS_TOKEN>" (404 otherwise)
 ```
+
+`/api/auth/verify`, `/api/auth/me` and `/api/auth/portal` also return `name` and `needs_name`
+(true until a name is saved). Names may be in any script; digits, links and symbols are refused
+(422), and a leading Prof., Dr., Mr. or Ms. is removed because greetings add the title. Every
+`/api/...` response that sets no caching of its own is sent with `Cache-Control: no-store`.
 
 Learners who say they are under 18 must give a guardian name, a valid email and agreement (422
 otherwise). Usage is counted per institution and shown for information only; nothing is limited or
