@@ -41,15 +41,34 @@ class FollowUp(BaseModel):
 
 
 def quick_user(user: CurrentUser = Depends(current_user)) -> CurrentUser:
-    """Teachers in the Teaching workspace, and students."""
+    """Teachers, researchers and students (each in their own workspace)."""
     if not settings.quick_answer_enabled:
         raise HTTPException(status_code=503, detail="Quick answers are switched off.")
-    if not is_student(user.role) and user.portal != "teacher":
-        raise HTTPException(
-            status_code=403,
-            detail='Quick answers are in the Teaching workspace. Use "Switch to Teaching" in the sidebar to open it.',
-        )
     return user
+
+
+def _collections(user: CurrentUser) -> tuple[str, ...]:
+    """The person's own files a quick answer may draw on."""
+    from app.api.routes import collections_for
+
+    return collections_for(user)
+
+
+def _files_for(db: Session, job: AgentJob, question: str) -> list[dict]:
+    from app.agents.retrieval import retrieve_context
+
+    collections = list((job.request_payload or {}).get("collections") or [])
+    if not collections:
+        return []
+    try:
+        chunks = retrieve_context(db, tenant_id=job.tenant_id, query=question, collections=collections, limit=4,
+                                  max_chars=6_000)
+    except Exception:  # noqa: BLE001 - the answer still works without the files
+        logger.warning("Could not read the person's files for a quick answer")
+        return []
+    # Only excerpts that share words with the question (a score of 0 means nothing matched).
+    return [{"name": chunk.get("filename") or "file", "text": chunk.get("text") or ""}
+            for chunk in chunks if float(chunk.get("relevance_score") or 0) > 0]
 
 
 def _now() -> str:
@@ -135,7 +154,9 @@ def ask(body: QuickQuestion, background_tasks: BackgroundTasks, request: Request
         agent_type=AGENT_TYPE,
         status="running",
         request_payload={"use_web_search": body.use_web_search, "language": body.language.strip(),
-                         "role": "student" if is_student(user.role) else "teacher"},
+                         "role": "student" if is_student(user.role) else
+                         ("researcher" if user.portal == "researcher" else "teacher"),
+                         "collections": list(_collections(user))},
         result_payload={"title": "", "turns": []},
     )
     _add_turn(job, body.question)
@@ -224,6 +245,7 @@ def run_answer(db: Session, job: AgentJob) -> None:
             answer, model = answer_question(
                 turn["question"], history=history, role=payload.get("role", "teacher"),
                 language=payload.get("language", ""), use_web_search=bool(payload.get("use_web_search", True)),
+                files=_files_for(db, job, turn["question"]),
             )
         except QuickAnswerError as exc:
             turns[index] = {**turn, "status": "failed", "error": str(exc), "answered_at": _now()}

@@ -33,7 +33,7 @@ from app.agents.structured import (
     structured_call,
 )
 from app.core.audit import audit
-from app.core.auth import CurrentUser, current_user
+from app.core.auth import CurrentUser, current_user, is_student
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.languages import normalize_language
@@ -41,7 +41,15 @@ from app.core.models import SourceDocument
 from app.core.storage import checksum, storage
 from app.core.usage import record_usage
 
-router = APIRouter(prefix="/api/models")
+
+def not_research_workspace(user: CurrentUser = Depends(current_user)) -> CurrentUser:
+    """3D models are for teachers and students; the Research workspace does not have them."""
+    if user.portal == "researcher" and not is_student(user.role):
+        raise HTTPException(status_code=403, detail="3D models are in the Teaching workspace.")
+    return user
+
+
+router = APIRouter(prefix="/api/models", dependencies=[Depends(not_research_workspace)])
 
 COLLECTION = "models_3d"
 FORMATS = {".glb": "model/gltf-binary", ".stl": "model/stl", ".obj": "model/obj"}

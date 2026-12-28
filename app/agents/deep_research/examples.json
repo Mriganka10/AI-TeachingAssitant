@@ -1,0 +1,205 @@
+{
+ "source": "Queries.xlsx (20 MBA group projects)",
+ "projects": [
+  {
+   "group": 1,
+   "mentor": "Dr. Kavita Kalyandurgmath Dr Archana Ghatule",
+   "problem_statement": "To investigate how demanding professional careers and family responsibilities influence the mental, social, and spiritual well-being of working professionals, and to identify their wellness needs, coping mechanisms, preferences, and willingness to adopt wellness solutions and services.",
+   "expected_outcome": "Identification of Key Wellness Challenges: Identify major mental, social, and spiritual well-being challenges faced by working professionals while managing career and family responsibilities. 2. Understanding Work-Life Balance: Assess how professional commitments, working hours, family expectations, and personal responsibilities influence overall well-being. 3. Consumer Segmentation: Segment working professionals based on age, gender, occupation, income, family structure, and wellness needs. 4. Wellness Preferences and Behaviour: Understand preferences for meditation, yoga, counselling, fitness, spiritual practices, wellness retreats, and digital wellness platforms. 5. Awareness and Adoption: Evaluate awareness, accessibility, willingness, and barriers to adopting holistic wellness solutions. 6. Spending Behaviour: Assess willingness to spend on wellness products, services, programmes, and subscriptions. 7. Market Gap Identification: Identify unmet wellness needs and opportunities for innovative wellness products and services. 8. Recommendations for Organisations: Suggest workplace wellness initiatives that can improve employee well-being, engagement, productivity, and work-life integration.",
+   "sector": "Health Care",
+   "organisation": "Soul Temple",
+   "expected_type": "field_research",
+   "note": ""
+  },
+  {
+   "group": 2,
+   "mentor": "Dr.P V Chandrika",
+   "problem_statement": "Evolving ways of overcoming operational inefficiencies that hinder sustainability and inclusive growth among MSMEs by adapting emerging technology.",
+   "expected_outcome": "Research summary, user personas, and evidence of the problem. • Current-state workflow and clearly scoped problem statement. Real Usage of Gen AI with results & insights. • Working prototype/application with sample or permission-ed data. • User-testing results, success metrics, limitations, and a basic business case (This is a GCC by Alvarez and Marsal)",
+   "sector": "GCC",
+   "organisation": "Bain and McKinsey",
+   "expected_type": "build",
+   "note": ""
+  },
+  {
+   "group": 3,
+   "mentor": "Dr. Sonal Daulatkar Dr Archana Ghatule",
+   "problem_statement": "Customer Care at an Omnistore retailer handles over 800K calls annually (~$2.50/call), with ~60% focused on basic questions (order status, in-store receipt lookup, returns, missing rewards). Support agents must manually toggle across 4+ siloed tools (Talkdesk, Salesforce, Resolution Center, OMS) to provide resolutions.",
+   "expected_outcome": "1.Detailed end-to-end agentic workflows with unified customer identity and write-back access across OMS and Loyalty 2. Strategic Plan for implementation of Agentic AI framework",
+   "sector": "Consultancy",
+   "organisation": "Techblocks",
+   "expected_type": "build",
+   "note": ""
+  },
+  {
+   "group": 4,
+   "mentor": "Dr. Aradhana Goutam",
+   "problem_statement": "How do screen time, social media engagement, digital dependency, and bedtime technology use relate to sleep quality, and what are their associations with psychological well-being and daytime productivity?",
+   "expected_outcome": "The project is expected to identify how screen time, social media engagement, digital dependency, and bedtime technology use are associated with sleep quality, psychological well-being, and daytime productivity. It aims to determine whether excessive technology use is linked to poor sleep, increased stress and anxiety, reduced concentration, and lower academic or work performance. The findings may help recommend healthier digital habits and improved sleep hygiene.",
+   "sector": "Social",
+   "organisation": "Novo Nordisk",
+   "expected_type": "field_research",
+   "note": ""
+  },
+  {
+   "group": 5,
+   "mentor": "Dr. Vijaya Patil",
+   "problem_statement": "How may a legacy NBFC strategize to grow its business in the next 3-5 years",
+   "expected_outcome": "1. Competitor analysis, 2. Strategic plan for the next 3-5 years",
+   "sector": "PFSI",
+   "organisation": "Mahindra Finance",
+   "expected_type": "desk_research",
+   "note": ""
+  },
+  {
+   "group": 6,
+   "mentor": "Dr. Archana Raje",
+   "problem_statement": "How may we determine the relative influence of user-generated content and brand advertising on purchase decisions among Amazon and Flipkart shoppers?",
+   "expected_outcome": "Determine which communication channel, UGC or brand advertising, has a stronger influence on consumer purchase decisions. Identify the factors that make user-generated content more trustworthy and persuasive. Understand how businesses can effectively integrate customer-generated content into their marketing strategies. Provide actionable recommendations for brands to balance advertising investments with consumer engagement initiatives. Develop insights into changing consumer behavior in the digital and social media era.",
+   "sector": "Marketing",
+   "organisation": "Dentsu Global Services",
+   "expected_type": "field_research",
+   "note": ""
+  },
+  {
+   "group": 7,
+   "mentor": "Dr Bhisaji Surve",
+   "problem_statement": "Evolving Ways to Simplify General Insurance Access, Improve Insurance Literacy, and Build Consumer Confidence Among First-Time Buyers and Underserved Segments in India.",
+   "expected_outcome": "The final recommendation should balance customer needs, social impact, commercial viability, operational feasibility, privacy and responsible use of AI.",
+   "sector": "Insurance",
+   "organisation": "TATA AIG",
+   "expected_type": "desk_research",
+   "note": ""
+  },
+  {
+   "group": 8,
+   "mentor": "Dr. Siddhartha Goutam",
+   "problem_statement": "Understanding the Challenges of Wealth Creation Among Young and Middle-Income Earners: The Role of Financial Literacy, Spending Behaviour, Investment Choices and AI-Enabled Personal Finance Solutions",
+   "expected_outcome": "Identify wealth creation barriers across income groups and age segments. Understand financial behaviour and the factors influencing savings and investment decisions. Segment potential users based on financial needs, awareness and digital adoption. Assess the potential of AI-enabled financial tools to improve budgeting, savings discipline and financial decision-making. Recommend actionable strategies for BIGWALLET to develop relevant financial planning features, improve user engagement and support responsible wealth creation.",
+   "sector": "Finance",
+   "organisation": "BIGWALLET",
+   "expected_type": "field_research",
+   "note": ""
+  },
+  {
+   "group": 9,
+   "mentor": "Ms. Susan Philipose",
+   "problem_statement": "Evolving Strategies for Citizen-Centric Cyber Fraud Prevention: Assessing Digital Awareness, AI-Enabled Detection, Cybersecurity Measures, and Law-Enforcement Effectiveness.",
+   "expected_outcome": "Identify emerging attack trends in PHP and OSS environments. Determine the strengths and weaknesses of AI-powered security tools. Provide empirical evidence regarding detection accuracy. Develop a practical framework for selecting security tools. Recommend low-cost cybersecurity controls suitable for SMEs and large enterprises.",
+   "sector": "Banking and insurance",
+   "organisation": "HDFC",
+   "expected_type": "needs_input",
+   "note": "The problem and the expected outcome describe different projects."
+  },
+  {
+   "group": 10,
+   "mentor": "Dr. Shweta Kadam",
+   "problem_statement": "Bridging the Digital Safety Gap: Protecting Underprivileged Communities from Cyber and Financial Frauds",
+   "expected_outcome": "Data-driven assessment of digital fraud awareness and vulnerability. Identification of priority areas requiring intervention. Development of simple, multilingual awareness materials or educational initiatives. Implementation of community-level digital safety interventions. Measurement of intervention impact using pre- and post-assessments. Recommendations for sustainable and scalable digital safety programmes. Target Beneficiaries: Underprivileged and digitally vulnerable communities",
+   "sector": "Social",
+   "organisation": "ICICI Foundation",
+   "expected_type": "field_research",
+   "note": ""
+  },
+  {
+   "group": 11,
+   "mentor": "Dr. Sangeetha Rajesh",
+   "problem_statement": "A study on consumer preferences on snacking and nutritional preferences",
+   "expected_outcome": "Consumer Analysis about nutritional peferences in snacking.",
+   "sector": "FMCG",
+   "organisation": "Crisp",
+   "expected_type": "field_research",
+   "note": ""
+  },
+  {
+   "group": 12,
+   "mentor": "Ms. Sujata Iyer",
+   "problem_statement": "To identify the operational, technological, economic and behavioural challenges affecting wet waste processing and evaluate strategies to improve processing efficiency, resource recovery, environmental sustainability and the commercial visibility of waste mgmt systems... Major Clients: They have executed over 100 projects, serving entities like Tata Power, Unilever, Coca-Cola, Ernst & Young, Axis Bank, and the Mumbai Railway Vikas Corporation. Recognition: Their work has been recognized globally, winning the Global Social Venture Competition (GSVC) at UC Berkeley in 2014, and featured on mainstream media platforms like Satyamev Jayate.",
+   "expected_outcome": "Sampurn(e)arth aims to replace traditional, linear \"dumping and landfill\" cycles with a circular economy. Their primary services include: Decentralized Systems: They design, install, and maintain waste management systems directly on-site for housing societies, universities, corporate offices, and municipal bodies. Wet Waste Processing: Organic waste is redirected into composting units or biogas plants (utilizing technology developed by the Bhabha Atomic Research Centre). Dry Waste & Upcycling: Dry waste is sorted and sent to recycling hubs. They also manufacture \"plastic lumber\" products (like park benches and fencing) entirely out of recycled plastics. 🤝 Social Impact & Waste-Picker Inclusion A core component of their model is the formalization and upskilling of informal waste pickers. They partner closely with Stree Mukti Sanghatana (SMS), an established women's liberation NGO, to organize, train, and employ waste-pickers. By integrating these workers into safe, structured jobs with fair market pricing and micro-recycling center networks, they provide legal livelihood opportunities and better economic agency.",
+   "sector": "NGO",
+   "organisation": "Sampunearth Livelihood Foundation",
+   "expected_type": "desk_research",
+   "note": ""
+  },
+  {
+   "group": 13,
+   "mentor": "Dr. Aradhana Goutam",
+   "problem_statement": "Enhancing ShunyaSatyam’s Digital Presence, Brand Awareness and Audience Engagement",
+   "expected_outcome": "By the end of six months, students will submit: An assessment of the organisation’s digital presence and engagement gaps. Target audience analysis and competitor benchmarking. A recommended digital engagement strategy. Suggestions for suitable digital platforms and tools. An implementation roadmap with timelines and performance indicators. A final project report outlining findings and recommendations.",
+   "sector": "ShunyaSatyam",
+   "organisation": "Wellness and spirituality",
+   "expected_type": "company_data",
+   "note": ""
+  },
+  {
+   "group": 14,
+   "mentor": "Dr. Vijaya Patil",
+   "problem_statement": "AI for Smarter Communities: Turning Civic Complaints into Action",
+   "expected_outcome": "AI for Smarter Communities: Turning Civic Complaints Priority-Based Issue Resolution: Develop an AI-driven mechanism to prioritize complaints based on urgency, severity, public safety, and community impact. Predictive Civic Problem Identification: Identify recurring complaints and emerging hotspots to enable preventive action rather than reactive patterns and demand.",
+   "sector": "QKS Group",
+   "organisation": "AI",
+   "expected_type": "build",
+   "note": ""
+  },
+  {
+   "group": 15,
+   "mentor": "Dr. Archana Raje",
+   "problem_statement": "How can PAT Financials improve its visibility in relevant local Google searches, optimize its Google Business Profile, and increase meaningful engagement with its website blogs?",
+   "expected_outcome": "• An initial SEO and Google Business Profile audit with a prioritized list of issues and opportunities. • A keyword research sheet showing recommended keywords, search intent, target page/profile section, priority, and rationale. • An actionable 60–90-day optimization roadmap with quick wins, ownership, effort level, and suggested improvements to profile and website content. • A blog engagement plan with sample titles/topics, SEO/content guidelines, a sample content calendar, and suggested reader-to-enquiry pathways. • A simple performance measurement dashboard or template using appropriate KPIs such as profile interactions, website clicks, organic traffic, blog engagement, and relevant enquiries (subject to data access).",
+   "sector": "PAT Financials",
+   "organisation": "Digital Marketing, SEO and content Strategy",
+   "expected_type": "company_data",
+   "note": ""
+  },
+  {
+   "group": 16,
+   "mentor": "Dr Bhisaji Surve",
+   "problem_statement": "Building a Mass Premium Skincare Brand in a Crowded Market",
+   "expected_outcome": "Establish a strong and differentiated brand identity for Melissa Alchemy in the competitive Indian skincare market. Build customer awareness, trust and loyalty by effectively communicating the brand's unique ingredients and regional heritage. Recommend practical and cost-effective strategies for attracting new customers, encouraging repeat purchases and achieving sustainable growth.",
+   "sector": "FMCG- Beauty and Personal Care",
+   "organisation": "Melissa Alchemy",
+   "expected_type": "desk_research",
+   "note": ""
+  },
+  {
+   "group": 17,
+   "mentor": "Dr. Garima Sharma",
+   "problem_statement": "A Study on Improving Operational Visibility and Data - Driven Decision Making Across Depots at Elegant Transport Company",
+   "expected_outcome": "The study titled “A Study on Improving Operational Visibility and Data-Driven Decision-Making Across Depots at Elegant Transport Company” focuses on understanding how the company can improve access to operational information, monitor depot performance, and use reliable data to make better business decisions. The expected outcome of this study is to identify ways to improve operational transparency, enhance coordination between depots, and support faster and more accurate managerial decisions through effective use of operational data.",
+   "sector": "Logistics",
+   "organisation": "Elegant Transport Company",
+   "expected_type": "company_data",
+   "note": ""
+  },
+  {
+   "group": 18,
+   "mentor": "Ms. Susan Philipose",
+   "problem_statement": "Can AI Predict a Product's Failure Before Its Launch? The business problem:* Companies spend heavily developing new cars, gadgets, consumer products, and services. But even after conducting market research, some products fail because the company misunderstood what customers actually wanted.",
+   "expected_outcome": "*Final showcase:* An interactive Pre-Launch Product Risk Radar that compares concepts, identifies potential weaknesses, and recommends product improvements.",
+   "sector": "Inxite out",
+   "organisation": "Analytics Consulting",
+   "expected_type": "build",
+   "note": ""
+  },
+  {
+   "group": 19,
+   "mentor": "Dr. Shweta Kadam",
+   "problem_statement": "How can Axis Bank Reimagine NRI Banking and Design the Next Generation of Products and Services for Global Indians.",
+   "expected_outcome": "1. Identify Unmet Customer Needs: Analyse the key challenges faced by NRI customers across onboarding, cross-border transactions, compliance, remittances, investment management, and customer servicing. 2. Develop Technology-Enabled Solutions: Propose innovative, personalized, and integrated digital banking solutions that enhance customer experience, accessibility, and global financial visibility. 3. Ensure Regulatory Compliance and Commercial Viability: Evaluate the operational, technological, and regulatory feasibility of proposed solutions to ensure secure, scalable, and commercially sustainable NRI banking services for Axis Bank.",
+   "sector": "Axis Bank",
+   "organisation": "Finance",
+   "expected_type": "desk_research",
+   "note": ""
+  },
+  {
+   "group": 20,
+   "mentor": "Dr. Sangeetha Rajesh",
+   "problem_statement": "How may we understand urban community participation in cotton cloth donation to Goonj?",
+   "expected_outcome": "Assessment of cotton cloth availability and potential contributors. Identification of awareness gaps and barriers to participation. Development of a targeted awareness and community engagement strategy. Implementation of a campus/community-based cotton cloth collection drive.",
+   "sector": "Social Enterprise / NGO",
+   "organisation": "Goonj",
+   "expected_type": "field_research",
+   "note": ""
+  }
+ ]
+}

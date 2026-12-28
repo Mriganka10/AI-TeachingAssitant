@@ -48,8 +48,9 @@ SCHEMA: dict[str, Any] = {
             },
         },
         "follow_ups": {"type": "array", "items": _STRING},
+        "files_used": {"type": "array", "items": _STRING},
     },
-    "required": ["title", "blocks", "follow_ups"],
+    "required": ["title", "blocks", "follow_ups", "files_used"],
 }
 
 SYSTEM = """You answer questions from teachers and students the way an expert teacher or a
@@ -74,6 +75,9 @@ How to answer:
   and add a short note on how to explain or teach it only when that clearly helps.
 - If there is earlier conversation, the new question may build on it: answer it in that context
   without repeating what was already said.
+- your_files are excerpts from the person's own files (notes, readings, data). When one is
+  relevant, use it and say so in the text ("your notes on ... say ..."); list the names of the
+  files you used in files_used. Never claim a file says something it does not.
 
 Accuracy:
 - Never invent facts, figures, quotations, studies, sources or URLs. When web search is
@@ -219,11 +223,12 @@ def _mock(question: str, role: str) -> dict:
         ],
         "follow_ups": ["Can you give me a real example?", "How would this come up in an exam?",
                        "What are the common mistakes?"],
+        "files_used": [],
     }
 
 
 def answer_question(question: str, *, history: list[dict], role: str, language: str = "",
-                    use_web_search: bool = True) -> tuple[dict, str]:
+                    use_web_search: bool = True, files: list[dict] | None = None) -> tuple[dict, str]:
     """(cleaned answer {title, blocks, follow_ups, sources}, model name)."""
     from app.agents.llm import create_openai_client
     from app.agents.structured import is_mock
@@ -238,7 +243,8 @@ def answer_question(question: str, *, history: list[dict], role: str, language: 
     model = settings.quick_answer_model or settings.openai_model
     task = {
         "question": question,
-        "asked_by": "student" if role == "student" else "teacher",
+        "asked_by": role if role in ("student", "researcher") else "teacher",
+        "your_files": [{"name": f["name"], "excerpt": f["text"][:2000]} for f in files or []] or "none",
         "language": language or "",
         "earlier_conversation": [
             {"question": turn.get("question", "")[:1500], "answer": turn.get("answer_text", "")[:1500]}
@@ -269,4 +275,7 @@ def answer_question(question: str, *, history: list[dict], role: str, language: 
         parsed = json.loads(response.output_text)
     except (TypeError, json.JSONDecodeError) as exc:
         raise QuickAnswerError("The answer came back unreadable. Please ask again.") from exc
-    return {**_clean_answer(parsed), "sources": _citations(response) if use_web_search else []}, model
+    used = {str(name) for name in parsed.get("files_used") or []}
+    own = [{"title": f"Your file: {f['name']}", "url": ""} for f in files or [] if f["name"] in used]
+    own = list({item["title"]: item for item in own}.values())
+    return {**_clean_answer(parsed), "sources": own + (_citations(response) if use_web_search else [])}, model

@@ -115,13 +115,40 @@ class Settings(BaseSettings):
     font_dir: str | None = None
     student_video_enabled: bool = True
     # Students can ask about any topic and get a study guide, slides and (optionally) a video.
-    student_lessons_enabled: bool = True
+    student_lessons_enabled: bool = False  # study packs were replaced by Deep Research
     # Quick Response: a direct written answer to a question (teachers and students), as a thread.
     quick_answer_enabled: bool = True
     quick_answer_model: str = ""  # empty = OPENAI_MODEL
     quick_answer_reasoning_effort: str = "low"
     quick_answer_max_output_tokens: int = 8_000
     quick_answer_max_turns: int = 30
+    # Deep Research (students and researchers): the framework's planner -> research -> report flow on
+    # Claude (ANTHROPIC_API_KEY) with web search. Empty model = ANTHROPIC_MODEL.
+    deep_research_enabled: bool = True
+    # auto = Claude, then OpenAI, then Gemini, whichever keys are set (a step one cannot do moves to
+    # the next); "anthropic", "openai" or "gemini" use only that one.
+    deep_research_provider: str = "auto"
+    deep_research_gemini_model: str = ""  # empty = GEMINI_LOCATOR_MODEL
+    deep_research_gemini_max_output_tokens: int = 32_000
+    deep_research_model: str = ""
+    deep_research_openai_model: str = ""  # empty = OPENAI_MODEL
+    deep_research_openai_reasoning_effort: str = "medium"
+    # OpenAI research runs as several small searches; these keep each request small enough for
+    # accounts with a low tokens-per-minute limit.
+    deep_research_openai_search_context: str = "low"  # low, medium or high
+    deep_research_openai_piece_tokens: int = 6_000
+    deep_research_openai_max_output_tokens: int = 16_000  # per call (the writer asks for more on Claude)
+    # An answer cut off at that limit is retried with up to this many tokens and low reasoning.
+    deep_research_openai_retry_max_output_tokens: int = 64_000
+    deep_research_max_evidence_items: int = 45  # facts kept from one round of research
+    deep_research_openai_max_wait_seconds: float = 65
+    deep_research_timeout_seconds: int = 600
+    deep_research_max_searches: int = 25  # web searches for a first report
+    deep_research_change_searches: int = 8  # web searches for one "new evidence" change
+    deep_research_new_evidence_changes: int = 3  # per report (each repeats part of the research)
+    deep_research_max_versions: int = 25
+    # Students: Explain a picture and My videos are listed but switched off until enabled.
+    student_picture_tools_enabled: bool = False
     student_image_max_mb: int = 15
     student_video_model: str | None = None  # defaults to OPENAI_MODEL
     student_video_max_parts: int = 8

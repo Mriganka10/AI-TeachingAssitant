@@ -107,6 +107,13 @@ def require_teaching_or_student(user: CurrentUser) -> None:
         raise _wrong_workspace("teacher")
 
 
+def require_picture_tools(user: CurrentUser) -> None:
+    """Explain a picture and picture videos: teachers, and students once switched on for them."""
+    require_teaching_or_student(user)
+    if is_student(user.role) and not settings.student_picture_tools_enabled:
+        raise HTTPException(status_code=403, detail="This tool is not available on your account.")
+
+
 def lesson_user(user: CurrentUser = Depends(current_user)) -> CurrentUser:
     """Lessons: teachers in the Teaching workspace, and students (a study pack written for them)."""
     if is_student(user.role):
@@ -124,7 +131,12 @@ def job_types_for(user: CurrentUser) -> tuple[str, ...]:
     return RESEARCH_JOB_TYPES if user.portal == "researcher" else TEACHER_JOB_TYPES
 
 
+STUDENT_COLLECTIONS = ("knowledge_base",)  # a student's own resources, used by Deep and Quick Search
+
+
 def collections_for(user: CurrentUser) -> tuple[str, ...]:
+    if is_student(user.role):
+        return STUDENT_COLLECTIONS
     return RESEARCH_COLLECTIONS if user.portal == "researcher" else TEACHER_COLLECTIONS
 
 
@@ -251,10 +263,12 @@ async def upload_document(
     request: Request,
     collection: str = Form(...),
     file: UploadFile = File(...),
-    user: CurrentUser = Depends(staff_user),
+    user: CurrentUser = Depends(current_user),
     db: Session = Depends(get_db),
 ):
     if collection not in collections_for(user):
+        if is_student(user.role):
+            raise HTTPException(status_code=422, detail="Students upload to their knowledge base.")
         workspace = "Research" if collection in RESEARCH_COLLECTIONS else "Teaching"
         if collection in (*TEACHER_COLLECTIONS, *RESEARCH_COLLECTIONS):
             raise _wrong_workspace("researcher" if workspace == "Research" else "teacher")
@@ -304,9 +318,29 @@ async def upload_document(
         temp_path.unlink(missing_ok=True)
 
 
+@router.delete("/documents/{document_id}")
+def delete_document(document_id: str, request: Request, user: CurrentUser = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    """Remove one of your own files (knowledge base, uploaded files or research files)."""
+    document = db.scalar(select(SourceDocument).where(
+        SourceDocument.id == document_id, SourceDocument.tenant_id == user.tenant_id,
+        SourceDocument.collection.in_(collections_for(user))))
+    if not document:
+        raise HTTPException(status_code=404, detail="That file was not found.")
+    try:
+        storage.delete(document.storage_uri)
+    except Exception:  # noqa: BLE001 - the record goes even if the stored copy is already gone
+        logging.getLogger(__name__).warning("Could not delete the stored copy of document %s", document.id)
+    db.delete(document)
+    db.commit()
+    audit(db, tenant_id=user.tenant_id, actor_email=user.email, event_type="document.deleted", status="success",
+          request=request, entity_type="document", entity_id=document_id, details={})
+    return {"deleted": document_id}
+
+
 @router.get("/documents")
 def list_documents(
-    user: CurrentUser = Depends(staff_user), db: Session = Depends(get_db)
+    user: CurrentUser = Depends(current_user), db: Session = Depends(get_db)
 ):
     docs = db.scalars(
         select(SourceDocument)
@@ -387,7 +421,7 @@ async def image_explainer_agent(
     (POST /api/pictures/search), and ask about it; the video tours it part by part."""
     from app.agents.picture_finder import PictureSearchError, load_found
 
-    require_teaching_or_student(user)
+    require_picture_tools(user)
     if not settings.student_video_enabled:
         raise HTTPException(status_code=503, detail="The picture explainer is switched off.")
     found: dict = {}
@@ -458,7 +492,7 @@ def search_pictures(body: PictureSearch, user: CurrentUser = Depends(current_use
     from app.agents.picture_finder import PictureSearchError, find_pictures
     from app.agents.structured import StructuredCallError
 
-    require_teaching_or_student(user)
+    require_picture_tools(user)
     try:
         found = find_pictures(body.topic)
     except PictureSearchError as exc:
@@ -740,7 +774,7 @@ async def grading_agent(
     return _enqueue_agent("grading", payload, background_tasks, request, user, db)
 
 
-SUPPORTED_JOB_TYPES = (*STAFF_JOB_TYPES, *STUDENT_JOB_TYPES, "answer")  # answer: app/api/answers.py
+SUPPORTED_JOB_TYPES = (*STAFF_JOB_TYPES, *STUDENT_JOB_TYPES, "answer", "deep_research")  # app/api/answers.py, deep_research.py
 
 
 def _review_manuscript(db: Session, job: AgentJob, payload: dict) -> tuple[dict, str]:
@@ -899,6 +933,11 @@ def run_agent_job(job_id: str) -> None:
             from app.api.answers import run_answer
 
             run_answer(db, job)
+            return
+        if agent_type == "deep_research":
+            from app.api.deep_research import run_deep_research
+
+            run_deep_research(db, job)
             return
         if agent_type == "image_explainer":
             _run_image_explainer(db, job)

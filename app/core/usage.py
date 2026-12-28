@@ -22,6 +22,7 @@ KIND_LABELS = {
     "picture_video": "Picture videos",
     "maths": "Maths checks",
     "answer": "Quick answers",
+    "deep_research": "Deep research reports",
     "grading": "Graded answer sets",
     "model_ask": "3D part explanations",
     "photo_to_3d": "3D models from photos",
@@ -30,7 +31,7 @@ KIND_LABELS = {
 # What each queued job type counts as.
 JOB_KINDS = {"teaching": "lesson", "research": "review", "image_explainer": "picture_video",
              "equation": "maths", "grading": "grading",
-             "answer": "answer"}
+             "answer": "answer", "deep_research": "deep_research"}
 
 
 def period_start(now: datetime | None = None) -> datetime:

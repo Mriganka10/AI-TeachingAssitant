@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Assistant by Kairoz Corporation</title>
   <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="stylesheet" href="/static/styles.css?v=20261228-signout">
+  <link rel="stylesheet" href="/static/styles.css?v=20261228-research3">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
@@ -115,21 +115,52 @@
 
       <button class="new-lesson-button teacher-only" data-go="create"><span>+</span> New lesson</button>
       <button class="new-lesson-button research-only" data-go="review"><span>+</span> Review a paper</button>
-      <button class="new-lesson-button student-only" data-go="create"><span>+</span> Learn a topic</button>
+      <button class="new-lesson-button student-only" data-go="deep"><span>+</span> New research</button>
 
-      <nav aria-label="Workspace navigation">
-        <button class="nav-item staff-only" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
-        <button class="nav-item no-research" data-go="quick"><span class="nav-icon">?</span><span>Quick answers</span></button>
-        <button class="nav-item no-research" data-go="lessons"><span class="nav-icon">▤</span><span class="lessons-label">My lessons</span></button>
-        <button class="nav-item research-only" data-go="reviews"><span class="nav-icon">✎</span><span>Paper reviews</span></button>
-        <button class="nav-item staff-only" data-go="materials"><span class="nav-icon">◧</span><span class="materials-label">Uploaded files</span></button>
-        <button class="nav-item no-research" data-go="explain"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
-        <button class="nav-item no-research" data-go="videos"><span class="nav-icon">▷</span><span class="videos-label">My videos</span></button>
-        <button class="nav-item no-research" data-go="maths"><span class="nav-icon">∑</span><span>Solve maths</span></button>
-        <button class="nav-item no-research" data-go="classes"><span class="nav-icon">◉</span><span class="classes-label">My classes</span></button>
-        <button class="nav-item teacher-only" data-go="quizzes"><span class="nav-icon">▦</span><span>Live quizzes</span></button>
-        <button class="nav-item teacher-only" data-go="grade"><span class="nav-icon">✓</span><span>Grade answers</span></button>
+      <!-- Teachers: unchanged -->
+      <nav class="teacher-only" aria-label="Teaching workspace">
+        <button class="nav-item" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
+        <button class="nav-item" data-go="quick"><span class="nav-icon">?</span><span>Quick answers</span></button>
+        <button class="nav-item" data-go="lessons"><span class="nav-icon">▤</span><span class="lessons-label">My lessons</span></button>
+        <button class="nav-item" data-go="materials"><span class="nav-icon">◧</span><span class="materials-label">Uploaded files</span></button>
+        <button class="nav-item" data-go="explain"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
+        <button class="nav-item" data-go="videos"><span class="nav-icon">▷</span><span class="videos-label">Picture videos</span></button>
+        <button class="nav-item" data-go="maths"><span class="nav-icon">∑</span><span>Solve maths</span></button>
+        <button class="nav-item" data-go="classes"><span class="nav-icon">◉</span><span class="classes-label">Classes</span></button>
+        <button class="nav-item" data-go="quizzes"><span class="nav-icon">▦</span><span>Live quizzes</span></button>
+        <button class="nav-item" data-go="grade"><span class="nav-icon">✓</span><span>Grade answers</span></button>
         <button class="nav-item" data-go="models"><span class="nav-icon">◆</span><span>3D models</span></button>
+        <button class="nav-item" data-go="account"><span class="nav-icon">☰</span><span>Account and privacy</span></button>
+        <button class="nav-item admin-only hidden" data-go="admin"><span class="nav-icon">⚙</span><span>Admin</span></button>
+      </nav>
+
+      <!-- Students -->
+      <nav class="student-only" aria-label="Student workspace">
+        <button class="nav-item" data-go="start"><span class="nav-icon">⌂</span><span>Home</span></button>
+        <button class="nav-item" data-go="classes"><span class="nav-icon">◉</span><span>My classes</span></button>
+        <div class="nav-group" role="group" aria-label="Research">
+          <span class="nav-group-label"><span class="nav-icon">⌕</span><span>Research</span></span>
+          <button class="nav-item nav-sub" data-go="deep"><span class="nav-icon">◈</span><span>Deep Search</span></button>
+          <button class="nav-item nav-sub" data-go="quick"><span class="nav-icon">?</span><span>Quick Search</span></button>
+        </div>
+        <button class="nav-item" data-go="knowledge"><span class="nav-icon">◧</span><span>Knowledge base</span></button>
+        <button class="nav-item nav-disabled" type="button" disabled aria-disabled="true" tabindex="-1"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
+        <button class="nav-item nav-disabled" type="button" disabled aria-disabled="true" tabindex="-1"><span class="nav-icon">▷</span><span>My videos</span></button>
+        <button class="nav-item" data-go="maths"><span class="nav-icon">∑</span><span>Solve maths</span></button>
+        <button class="nav-item" data-go="models"><span class="nav-icon">◆</span><span>3D models</span></button>
+        <button class="nav-item" data-go="account"><span class="nav-icon">☰</span><span>Account and privacy</span></button>
+      </nav>
+
+      <!-- Researchers -->
+      <nav class="research-only" aria-label="Research workspace">
+        <button class="nav-item" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
+        <button class="nav-item" data-go="reviews"><span class="nav-icon">✎</span><span>Paper reviews</span></button>
+        <button class="nav-item" data-go="materials"><span class="nav-icon">◧</span><span>Research files</span></button>
+        <div class="nav-group" role="group" aria-label="Research">
+          <span class="nav-group-label"><span class="nav-icon">⌕</span><span>Research</span></span>
+          <button class="nav-item nav-sub" data-go="deep"><span class="nav-icon">◈</span><span>Deep Search</span></button>
+          <button class="nav-item nav-sub" data-go="quick"><span class="nav-icon">?</span><span>Quick Search</span></button>
+        </div>
         <button class="nav-item" data-go="account"><span class="nav-icon">☰</span><span>Account and privacy</span></button>
         <button class="nav-item admin-only hidden" data-go="admin"><span class="nav-icon">⚙</span><span>Admin</span></button>
       </nav>
@@ -177,6 +208,8 @@
               </div>
               <div class="hero-actions research-only">
                 <button class="hero-primary" data-go="review"><span>+</span> Review a paper</button>
+                <button class="hero-secondary" data-go="deep">Deep Search</button>
+                <button class="hero-secondary" data-go="quick">Quick Search</button>
                 <button class="hero-secondary" data-go="materials">Add research papers</button>
               </div>
             </div>
@@ -1003,18 +1036,143 @@
         </div>
 
         <!-- One lesson or review: progress, downloads, preview -->
+        <!-- Student home -->
+        <section class="page hidden" data-page="start">
+          <div class="hero">
+            <div class="hero-copy">
+              <span class="overline overline-light" id="start-today">TODAY</span>
+              <h2 class="student-welcome" id="start-welcome">Hello.</h2>
+              <p>Research any topic: a quick answer in seconds, or a full research report with checked sources, written to the standard your mentor expects.</p>
+              <div class="hero-actions">
+                <button class="hero-primary" data-go="deep"><span>+</span> Deep Search</button>
+                <button class="hero-secondary" data-go="quick">Quick Search</button>
+                <button class="hero-secondary" data-go="knowledge">Add to knowledge base</button>
+              </div>
+            </div>
+            <ol class="hero-steps" aria-label="How Deep Search works">
+              <li><b>1</b><div><strong>Describe your project</strong><small>Problem, expected outcome, organisation</small></div></li>
+              <li><b>2</b><div><strong>Answer a few questions</strong><small>Then confirm a one-page brief</small></div></li>
+              <li><b>3</b><div><strong>Review and improve</strong><small>Change it until you are happy, then export</small></div></li>
+            </ol>
+          </div>
+          <div class="stats" aria-label="Your overview">
+            <article class="stat"><span>My classes</span><strong id="sstat-classes">0</strong></article>
+            <article class="stat"><span>Research reports</span><strong id="sstat-reports">0</strong></article>
+            <article class="stat"><span>Quick searches</span><strong id="sstat-quick">0</strong></article>
+            <article class="stat"><span>Files in knowledge base</span><strong id="sstat-files">0</strong></article>
+          </div>
+          <div class="home-grid">
+            <article class="panel">
+              <div class="panel-title-row"><h3>Recent research</h3><button class="text-button" data-go="deep">Deep Search</button></div>
+              <div id="start-research" class="mini-list"></div>
+            </article>
+            <article class="panel">
+              <div class="panel-title-row"><h3>Recent quick searches</h3><button class="text-button" data-go="quick">Quick Search</button></div>
+              <div id="start-quick" class="mini-list"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- Deep Search (students and researchers) -->
+        <section class="page hidden" data-page="deep">
+          <div id="deep-home">
+            <div class="page-head">
+              <div>
+                <span class="overline">RESEARCH</span>
+                <h2>Deep Search</h2>
+                <p>A full research report on your question. You answer a few questions and confirm a one-page brief; the report then comes in twelve parts with checked sources, and you can change it until you are happy.</p>
+              </div>
+              <div class="mode-switch" role="group" aria-label="Kind of search">
+                <button type="button" class="selected" aria-pressed="true">Deep Search</button>
+                <button type="button" data-go="quick" aria-pressed="false">Quick Search</button>
+              </div>
+            </div>
+            <div class="deep-layout">
+              <form id="deep-form" class="form-card">
+                <fieldset>
+                  <legend><b>1</b> Your project</legend>
+                  <label class="field">Problem statement
+                    <textarea id="deep-problem" required minlength="10" maxlength="3000" rows="3" placeholder="e.g. How can Axis Bank reimagine NRI banking and design the next generation of products and services for global Indians?"></textarea>
+                  </label>
+                  <label class="field">Expected outcome
+                    <textarea id="deep-outcome" required minlength="5" maxlength="4000" rows="3" placeholder="e.g. 1. Identify unmet customer needs 2. Technology-enabled solutions 3. Regulatory and commercial feasibility"></textarea>
+                  </label>
+                  <div class="field-row">
+                    <label class="field"><span class="student-only">Organisation</span><span class="research-only">Organisation, market or subject</span><input id="deep-org" required maxlength="200" placeholder="e.g. Axis Bank"></label>
+                    <label class="field">Sector<input id="deep-sector" required maxlength="200" placeholder="e.g. Finance"></label>
+                  </div>
+                  <div class="field-row">
+                    <label class="field">Level
+                      <select id="deep-level"><option>MBA</option><option>Undergraduate</option><option>Postgraduate</option><option>Doctoral</option><option>Faculty or researcher</option></select>
+                    </label>
+                    <label class="field"><span class="label-line">Expert voice <span class="optional">optional</span></span>
+                      <select id="deep-voice"></select>
+                    </label>
+                  </div>
+                  <div class="field-row">
+                    <label class="field"><span class="label-line"><span class="student-only">Institute</span><span class="research-only">Institution</span> <span class="optional">optional</span></span><input id="deep-institute" maxlength="200"></label>
+                    <label class="field"><span class="label-line"><span class="student-only">Your name or team name</span><span class="research-only">Author names</span> <span class="optional">optional</span></span><input id="deep-team" maxlength="200" placeholder="e.g. Group 19"></label>
+                  </div>
+                </fieldset>
+                <fieldset>
+                  <legend><b>2</b> Your data <span class="optional">if available</span></legend>
+                  <p class="field-hint">Survey results, interviews, company data or mentor notes from your <span class="student-only">knowledge base</span><span class="research-only">research files</span>. Remove names, phone numbers and account details first.</p>
+                  <div id="deep-files" class="deep-files"></div>
+                </fieldset>
+                <button class="primary-button" type="submit" id="deep-start"><span>Start the research</span><span aria-hidden="true">→</span></button>
+                <p class="fine-print">First you get up to five questions. Nothing is researched until you confirm the brief.
+                  <span class="research-only">For researchers the report uses the academic order (literature review and method after part 2) unless you choose otherwise.</span></p>
+              </form>
+              <aside class="panel">
+                <div class="panel-title-row"><h3>Your research projects</h3></div>
+                <div id="deep-list" class="mini-list"></div>
+              </aside>
+            </div>
+          </div>
+          <div id="deep-project" class="hidden"></div>
+        </section>
+
+        <!-- Knowledge base (students) -->
+        <section class="page hidden" data-page="knowledge">
+          <div class="page-head">
+            <div>
+              <span class="overline">YOUR FILES</span>
+              <h2>Knowledge base</h2>
+              <p>Upload notes, readings, survey results or data. Deep Search can use them as your data, and Quick Search draws on them when they help answer a question.</p>
+            </div>
+          </div>
+          <div class="deep-layout">
+            <form id="knowledge-form" class="form-card">
+              <label class="field">Choose a file
+                <input id="knowledge-file" type="file" required accept=".pdf,.docx,.txt,.md,.csv">
+              </label>
+              <p class="field-hint">PDF, Word, text, Markdown or CSV. Remove names, phone numbers and account details before you upload.</p>
+              <button class="primary-button" type="submit" id="knowledge-upload"><span>Upload</span><span aria-hidden="true">↑</span></button>
+              <p class="notice hidden" id="knowledge-message"></p>
+            </form>
+            <aside class="panel">
+              <div class="panel-title-row"><h3>Your files</h3></div>
+              <div id="knowledge-list" class="mini-list"></div>
+            </aside>
+          </div>
+        </section>
+
         <!-- Quick Response: a direct answer and follow-ups -->
         <section class="page hidden" data-page="quick">
           <div class="page-head">
             <div>
               <p class="student-greeting student-only student-welcome"></p>
-              <span class="overline">QUICK RESPONSE</span>
-              <h2>Ask anything</h2>
+              <span class="overline"><span class="teacher-only">QUICK RESPONSE</span><span class="not-teacher">RESEARCH</span></span>
+              <h2><span class="teacher-only">Ask anything</span><span class="not-teacher">Quick Search</span></h2>
               <p>A clear, direct answer to your question in a few seconds, with follow-up questions in the same conversation.</p>
             </div>
-            <div class="mode-switch" role="group" aria-label="What do you need?">
+            <div class="mode-switch teacher-only" role="group" aria-label="What do you need?">
               <button type="button" data-go="create" aria-pressed="false">Full package</button>
               <button type="button" class="selected" aria-pressed="true">Quick answer</button>
+            </div>
+            <div class="mode-switch not-teacher" role="group" aria-label="Kind of search">
+              <button type="button" data-go="deep" aria-pressed="false">Deep Search</button>
+              <button type="button" class="selected" aria-pressed="true">Quick Search</button>
             </div>
           </div>
 
@@ -1338,6 +1496,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261228-signout"></script>
+  <script src="/static/app.js?v=20261228-research3"></script>
 </body>
 </html>

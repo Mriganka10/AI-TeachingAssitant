@@ -106,9 +106,9 @@ def test_every_learner_label_replaces_a_real_label() -> None:
     assert not missing, missing
 
 
-def test_the_student_page_offers_learn_a_topic() -> None:
+def test_study_packs_are_off_the_student_pages() -> None:
     with TestClient(app) as client:
-        page = client.get("/").text
         script = client.get("/static/app.js").text
-    assert "Learn a topic" in page and "Create my study pack" in script
-    assert 'STUDENT_PAGES = ["create", "quick", "lessons"' in script
+    # Study packs stay in the code (STUDENT_LESSONS_ENABLED) but are no longer on the student pages.
+    assert "Create my study pack" in script
+    assert '"create"' not in script.split("const STUDENT_PAGES = ")[1].split("\n")[0]

@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.account import router as account_router
 from app.api.answers import router as answers_router
 from app.api.classroom import router as classroom_router
+from app.api.deep_research import router as deep_research_router
 from app.api.models3d import router as models3d_router
 from app.api.routes import resume_interrupted_jobs, router, run_agent_job
 from app.core.config import settings
@@ -66,6 +67,7 @@ app.include_router(classroom_router)
 app.include_router(models3d_router)
 app.include_router(account_router)
 app.include_router(answers_router)
+app.include_router(deep_research_router)
 static_dir = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
