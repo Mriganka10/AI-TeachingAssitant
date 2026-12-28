@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0e3a40">
-  <title>Live quiz · Professor AI</title>
+  <title>Live quiz · Research Assistant by Kairoz Corporation</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png">
   <style>
     :root { --dark: #0e3a40; --teal: #1f8a84; --teal-soft: #eaf4f2; --amber: #e3a33b; --coral: #c8553d; --coral-soft: #fbe9e4; --green: #146b4e; --green-soft: #e3f5ec; --ink: #1f2a30; --muted: #5f6d74; --line: #dfe7e6; --page: #f6f8f7; }
     * { box-sizing: border-box; }
@@ -13,6 +14,7 @@
     .hidden { display: none !important; }
     header { display: flex; align-items: center; gap: 10px; padding: 14px 18px; color: #fff; background: var(--dark); }
     header strong { font-size: 15px; }
+    header .mark-logo { width: 30px; height: 30px; object-fit: contain; }
     header .mark { width: 28px; height: 28px; display: grid; grid-template-columns: repeat(3, 1fr); align-items: end; gap: 3px; padding: 6px; border-radius: 8px; background: var(--teal); }
     header .mark i { display: block; border-radius: 2px; background: #fff; }
     header .mark i:nth-child(1) { height: 6px; } header .mark i:nth-child(2) { height: 13px; } header .mark i:nth-child(3) { height: 9px; }
@@ -86,7 +88,7 @@
   </style>
 </head>
 <body>
-  <header><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>Professor AI · Live quiz</strong></header>
+  <header><img class="mark-logo" src="/static/logo-mark.png" alt="" width="30" height="30"><strong>Research Assistant · Live quiz</strong></header>
   <main>
     <!-- 1. Enter the code (when the link had none) -->
     <section id="code-step" class="hidden">

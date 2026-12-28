@@ -1,1 +1,1 @@
-"""Professor AI Workspace."""
+"""Research Assistant by Kairoz Corporation."""

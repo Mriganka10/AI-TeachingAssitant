@@ -1033,7 +1033,7 @@ def create_sketch_video(result: dict, path: Path, *, min_minutes: int, max_minut
         durations = [seconds / tempo + pause for _, _, _, seconds in prepared]
 
         notice = presenter.label_image(workspace / "notice.png", T("Narrated with an AI voice"), size=16)
-        credit = presenter.label_image(workspace / "credit.png", T("Made with Professor AI"), size=16)
+        credit = presenter.label_image(workspace / "credit.png", T("Made with Research Assistant by Kairoz"), size=16)
         segments: list[Path] = []
         subtitles: list[tuple[float, float, str]] = []
         previous: Path | None = None

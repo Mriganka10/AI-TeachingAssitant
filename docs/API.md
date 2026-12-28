@@ -19,7 +19,7 @@ GET /health
 ```
 
 ```json
-{"status":"ok","service":"Professor AI Workspace"}
+{"status":"ok","service":"Research Assistant by Kairoz Corporation"}
 ```
 
 ## Authentication
@@ -99,12 +99,40 @@ GET /api/documents
 Only documents for the signed-in tenant are returned. Each item has `id`, `filename`,
 `collection`, `size_bytes`, `status` and `uploaded_at`.
 
+## Quick Response
+
+```http
+POST   /api/answers                {"question": "...", "use_web_search": true, "language": ""}
+POST   /api/answers/{id}/ask       {"question": "a follow-up"}
+POST   /api/answers/{id}/retry     ask the last question again after it failed
+GET    /api/answers                the account's conversations (newest first)
+GET    /api/answers/{id}           one conversation
+DELETE /api/answers/{id}
+```
+
+Teachers (Teaching workspace) and students; researchers get 403. A conversation is a job of type
+`answer`; each turn has `status` `pending`, `done` or `failed`. Answers are made in the
+background (the worker in production), so poll `GET /api/answers/{id}` while a turn is pending.
+A done turn has `answer` = `{title, blocks, follow_ups, sources}` and `text` (plain text). Block
+`kind` is `paragraph`, `heading`, `bullets`, `steps`, `formula` (with `latex` and `mathml`),
+`example` or `table` (`rows`, first row = header). `sources` are only the pages the web search
+cited. Settings: `QUICK_ANSWER_ENABLED`, `QUICK_ANSWER_MODEL` (empty = `OPENAI_MODEL`),
+`QUICK_ANSWER_REASONING_EFFORT` (default low), `QUICK_ANSWER_MAX_OUTPUT_TOKENS`,
+`QUICK_ANSWER_MAX_TURNS` (30 per conversation).
+
 ## Teaching Assistant
 
 ```http
 POST /api/agents/teaching
 Content-Type: application/json
 ```
+
+Teachers (Teaching workspace) and students both use this. For a student account the server
+sets `"learner": true` (the browser cannot set it) and ignores `collections`: the lesson is
+written for the student as a study pack, the job result has `"for_learner": true`, and the guide
+uses learner labels ("Study guide", "Try it yourself", "Study tip") instead of the teacher's.
+`STUDENT_LESSONS_ENABLED=false` switches it off for students (503); a student video also needs
+`STUDENT_VIDEO_ENABLED`. Researchers get 403.
 
 ```json
 {

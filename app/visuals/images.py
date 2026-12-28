@@ -33,6 +33,10 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+# Since 2026 Wikimedia serves thumbnails only in standard widths (20, 40, 60, 120, 250, 330, 500,
+# 960, 1280, 1920, 3840 px; https://w.wiki/GHai). Other widths, such as the 1600 px used before,
+# are refused to apps with "429 Use thumbnail steps", so no searched picture could be downloaded.
+COMMONS_THUMB_WIDTH = 1280
 ALLOWED_LICENCES = re.compile(r"^(?:public domain|pd\b|cc0|cc[- ]by(?:[- ]sa)?(?:[- ]\d(?:\.\d)?)?(?:[- ]\w+)?$)",
                               re.IGNORECASE)
 BLOCKED_LICENCES = re.compile(r"\b(?:nc|nd|non-?commercial|no ?deriv|fair use|copyrighted)\b", re.IGNORECASE)
@@ -53,7 +57,7 @@ class PictureUnavailable(RuntimeError):
 def _user_agent() -> str:
     # Wikimedia asks every client to identify itself with a way to reach its operator.
     contact = settings.wikimedia_contact or settings.research_contact_email or "no-contact-configured"
-    return f"ProfessorAI/1.0 (educational lesson figures; {contact})"
+    return f"KairozResearchAssistant/1.0 (educational lesson figures; {contact})"
 
 
 def _get_json(url: str) -> dict:
@@ -63,9 +67,24 @@ def _get_json(url: str) -> dict:
 
 
 def _get_bytes(url: str, limit: int = 12 * 1024 * 1024) -> bytes:
+    import time
+    import urllib.error
+
     request = urllib.request.Request(url, headers={"User-Agent": _user_agent()})
-    with urllib.request.urlopen(request, timeout=settings.figure_image_timeout_seconds) as response:
-        data = response.read(limit + 1)
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(request, timeout=settings.figure_image_timeout_seconds) as response:
+                data = response.read(limit + 1)
+            break
+        except urllib.error.HTTPError as exc:
+            # The image servers ask busy clients to slow down (429/503): wait once, then retry.
+            if exc.code not in (429, 503) or attempt:
+                raise
+            try:
+                wait = float(exc.headers.get("Retry-After") or 2)
+            except ValueError:
+                wait = 2.0
+            time.sleep(min(max(wait, 0.5), 4.0))
     if len(data) > limit:
         raise PictureUnavailable("image too large")
     return data
@@ -94,7 +113,7 @@ def search_commons(query: str, *, limit: int = 8) -> list[dict]:
         "gsrlimit": str(limit * 2),
         "prop": "imageinfo",
         "iiprop": "url|extmetadata|size|mime",
-        "iiurlwidth": "1600",
+        "iiurlwidth": str(COMMONS_THUMB_WIDTH),
     }
     data = _get_json(f"{COMMONS_API}?{urllib.parse.urlencode(params)}")
     pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))

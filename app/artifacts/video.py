@@ -258,7 +258,7 @@ def _create_teaching_video(
             _attach_motion_clips(pending_motion, prepared, end_frames, workspace, ffmpeg=ffmpeg)
             faces = presenter.presenter_images(workspace / "presenter") if settings.video_presenter else None
             notice = presenter.label_image(workspace / "notice.png", T("Narrated with an AI voice"))
-            credit = presenter.label_image(workspace / "credit.png", T("Made with Professor AI"))
+            credit = presenter.label_image(workspace / "credit.png", T("Made with Research Assistant by Kairoz"))
             segments: list[Path] = []
             previous_frame: Path | None = None
             subtitle_entries: list[tuple[float, float, str]] = []
@@ -2519,7 +2519,7 @@ def _concatenate_segments(
         # A machine-readable label: the narration voice and the visuals were made with software.
         "-metadata",
         "comment=AI-generated lesson video: synthetic narration voice and generated visuals "
-        "(Made with Professor AI).",
+        "(Made with Research Assistant by Kairoz).",
         "-metadata",
         "description=AI-generated content. Narration uses a synthetic voice.",
         str(output),

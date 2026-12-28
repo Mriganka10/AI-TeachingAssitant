@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.llm import llm
 from app.agents.manuscript import Manuscript, parse_manuscript
-from app.agents.prompts import RESEARCH_SYSTEM, TEACHING_SYSTEM
+from app.agents.prompts import LEARNER_ADDENDUM, RESEARCH_SYSTEM, TEACHING_SYSTEM
 from app.agents.retrieval import retrieve_context
 from app.agents.revision import build_revision
 from app.artifacts.generator import FIGURES_DIR, create_artifacts, figure_manifest
@@ -61,7 +61,8 @@ router = APIRouter(prefix="/api")
 TEACHER_JOB_TYPES = ("teaching", "image_explainer", "equation", "grading")
 RESEARCH_JOB_TYPES = ("research",)
 STAFF_JOB_TYPES = (*TEACHER_JOB_TYPES, *RESEARCH_JOB_TYPES)
-STUDENT_JOB_TYPES = ("image_explainer", "equation")
+# Students make their own study packs ("teaching" jobs written for a learner), picture videos and maths.
+STUDENT_JOB_TYPES = ("teaching", "image_explainer", "equation")
 # Uploaded files each workspace works with.
 TEACHER_COLLECTIONS = ("previous_notes", "books", "case_studies")
 RESEARCH_COLLECTIONS = ("research_papers", "manuscripts")
@@ -104,6 +105,17 @@ def require_teaching_or_student(user: CurrentUser) -> None:
     """For tools students and teachers share (picture videos, maths): not in the Research workspace."""
     if not is_student(user.role) and user.portal != "teacher":
         raise _wrong_workspace("teacher")
+
+
+def lesson_user(user: CurrentUser = Depends(current_user)) -> CurrentUser:
+    """Lessons: teachers in the Teaching workspace, and students (a study pack written for them)."""
+    if is_student(user.role):
+        if not settings.student_lessons_enabled:
+            raise HTTPException(status_code=503, detail="Study packs are switched off for student accounts.")
+        return user
+    if user.portal != "teacher":
+        raise _wrong_workspace("teacher")
+    return user
 
 
 def job_types_for(user: CurrentUser) -> tuple[str, ...]:
@@ -322,10 +334,17 @@ def teaching_agent(
     payload: TeachingRequest,
     background_tasks: BackgroundTasks,
     request: Request,
-    user: CurrentUser = Depends(teacher_user),
+    user: CurrentUser = Depends(lesson_user),
     db: Session = Depends(get_db),
 ):
-    return _enqueue_agent("teaching", payload.model_dump(), background_tasks, request, user, db)
+    data = payload.model_dump()
+    # Set here, never by the browser: a student's lesson is written for the student who asked.
+    data["learner"] = is_student(user.role)
+    if data["learner"]:
+        data["collections"] = []  # students have no course-material library
+        if data["generate_video"] and not settings.student_video_enabled:
+            raise HTTPException(status_code=503, detail="Videos are switched off for student accounts.")
+    return _enqueue_agent("teaching", data, background_tasks, request, user, db)
 
 
 @router.post("/agents/research")
@@ -721,7 +740,7 @@ async def grading_agent(
     return _enqueue_agent("grading", payload, background_tasks, request, user, db)
 
 
-SUPPORTED_JOB_TYPES = (*STAFF_JOB_TYPES, *STUDENT_JOB_TYPES)
+SUPPORTED_JOB_TYPES = (*STAFF_JOB_TYPES, *STUDENT_JOB_TYPES, "answer")  # answer: app/api/answers.py
 
 
 def _review_manuscript(db: Session, job: AgentJob, payload: dict) -> tuple[dict, str]:
@@ -876,6 +895,11 @@ def run_agent_job(job_id: str) -> None:
         actor_email = job.created_by
         if agent_type not in SUPPORTED_JOB_TYPES:
             raise RuntimeError(f"Unsupported assistant: {agent_type}.")
+        if agent_type == "answer":
+            from app.api.answers import run_answer
+
+            run_answer(db, job)
+            return
         if agent_type == "image_explainer":
             _run_image_explainer(db, job)
             return
@@ -901,7 +925,8 @@ def run_agent_job(job_id: str) -> None:
             job.error_message = None
             db.commit()
         else:
-            system_prompt = TEACHING_SYSTEM
+            learner = bool(payload.get("learner"))
+            system_prompt = TEACHING_SYSTEM + (LEARNER_ADDENDUM if learner else "")
             query = " ".join(
                 str(value)
                 for value in (
@@ -937,6 +962,9 @@ def run_agent_job(job_id: str) -> None:
             )
             # The video, slides and documents read the lesson language from the result.
             result = {**result, "language": normalize_language(payload.get("language"))}
+            if learner:
+                # The guide, slides and video read this to speak to the student, not a teacher.
+                result["for_learner"] = True
             # Make validated content available to the browser before DOCX, PDF, and PPTX export.
             job.result_payload = result
             job.model = model

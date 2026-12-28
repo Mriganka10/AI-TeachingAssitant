@@ -206,3 +206,54 @@ def test_the_page_offers_find_a_picture() -> None:
     script = Path("app/static/app.js").read_text(encoding="utf-8")
     assert 'value="find"' in page and 'id="find-topic"' in page and 'id="picture-credit"' in page
     assert "/api/pictures/search" in script and 'data.append("picture_id"' in script
+
+
+# ---------------------------------------------------------------------------
+# Wikimedia's standard thumbnail sizes (429 "Use thumbnail steps" since 2026)
+# ---------------------------------------------------------------------------
+
+
+def test_commons_is_asked_for_a_standard_thumbnail_width(monkeypatch) -> None:
+    import urllib.parse
+
+    asked: list[str] = []
+    monkeypatch.setattr(images, "_get_json", lambda url: asked.append(url) or {"query": {"pages": {}}})
+    images.search_commons("human heart diagram")
+    width = urllib.parse.parse_qs(urllib.parse.urlparse(asked[0]).query)["iiurlwidth"][0]
+    assert int(width) in {20, 40, 60, 120, 250, 330, 500, 960, 1280, 1920, 3840}
+
+
+def test_a_busy_image_server_is_retried_once(monkeypatch) -> None:
+    import io
+    import urllib.error
+
+    calls: list[int] = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_open(request, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "0"}, None)
+        return Reply(b"picture")
+
+    monkeypatch.setattr(images.urllib.request, "urlopen", fake_open)
+    assert images._get_bytes("https://upload.wikimedia.org/x.jpg") == b"picture"
+    assert len(calls) == 2
+
+
+def test_blocked_downloads_say_so(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    fake_commons(monkeypatch, results=3)
+
+    def refused(url, limit=0):
+        raise OSError("HTTP Error 429: Use thumbnail steps")
+
+    monkeypatch.setattr(images, "_get_bytes", refused)
+    with pytest.raises(picture_finder.PictureSearchError, match="busy"):
+        picture_finder.find_pictures("water cycle")

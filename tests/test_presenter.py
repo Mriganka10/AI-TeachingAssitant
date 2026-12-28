@@ -48,7 +48,7 @@ def test_scene_overlays_put_the_notice_first_and_the_credit_last(tmp_path: Path)
     faces = presenter.presenter_images(tmp_path / "faces")
     audio = write_speech(tmp_path / "a.wav")
     notice = presenter.label_image(tmp_path / "n.png", "Narrated with an AI voice")
-    credit = presenter.label_image(tmp_path / "c.png", "Made with Professor AI")
+    credit = presenter.label_image(tmp_path / "c.png", "Made with Research Assistant by Kairoz")
     first = video_module._scene_overlays(faces, audio, tempo=1.0, duration=8.0, index=1, total=3,
                                          notice=notice, credit=credit)
     middle = video_module._scene_overlays(faces, audio, tempo=1.0, duration=8.0, index=2, total=3,

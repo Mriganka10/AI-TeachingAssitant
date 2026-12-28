@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Professor AI · Teaching and Research Workspace</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261228-names">
+  <title>Research Assistant by Kairoz Corporation</title>
+  <link rel="icon" type="image/png" href="/static/favicon.png">
+  <link rel="stylesheet" href="/static/styles.css?v=20261228-signout">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
   <section id="login" class="auth-shell">
     <div class="auth-brand">
       <div class="brand-row">
-        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
-        <strong>Professor AI</strong>
+        <img class="brand-logo" src="/static/logo-mark-white.png" alt="" width="48" height="48">
+        <div class="brand-name"><strong>Research Assistant</strong><small>by Kairoz Corporation</small></div>
       </div>
 
       <div class="auth-brand-copy">
@@ -40,8 +41,8 @@
     <div class="auth-panel">
       <div class="auth-card">
         <div class="mobile-brand">
-          <div class="brand-mark small"><span></span><span></span><span></span></div>
-          <strong>Professor AI</strong>
+          <img class="brand-logo small" src="/static/logo-mark.png" alt="" width="38" height="38">
+          <div class="brand-name"><strong>Research Assistant</strong><small>by Kairoz Corporation</small></div>
         </div>
 
         <div class="segmented portal-switch" role="radiogroup" aria-label="Sign in as">
@@ -108,20 +109,21 @@
   <section id="workspace" class="app-shell hidden">
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <div class="brand-mark small"><span></span><span></span><span></span></div>
-        <div><strong>Professor AI</strong><small id="brand-sub">Teaching and research</small></div>
+        <img class="brand-logo small" src="/static/logo-mark-white.png" alt="" width="40" height="40">
+        <div><strong>Research Assistant</strong><small>by Kairoz Corporation</small></div>
       </div>
 
       <button class="new-lesson-button teacher-only" data-go="create"><span>+</span> New lesson</button>
       <button class="new-lesson-button research-only" data-go="review"><span>+</span> Review a paper</button>
-      <button class="new-lesson-button student-only" data-go="explain"><span>+</span> Explain a picture</button>
+      <button class="new-lesson-button student-only" data-go="create"><span>+</span> Learn a topic</button>
 
       <nav aria-label="Workspace navigation">
         <button class="nav-item staff-only" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
-        <button class="nav-item teacher-only" data-go="lessons"><span class="nav-icon">▤</span><span>My lessons</span></button>
+        <button class="nav-item no-research" data-go="quick"><span class="nav-icon">?</span><span>Quick answers</span></button>
+        <button class="nav-item no-research" data-go="lessons"><span class="nav-icon">▤</span><span class="lessons-label">My lessons</span></button>
         <button class="nav-item research-only" data-go="reviews"><span class="nav-icon">✎</span><span>Paper reviews</span></button>
         <button class="nav-item staff-only" data-go="materials"><span class="nav-icon">◧</span><span class="materials-label">Uploaded files</span></button>
-        <button class="nav-item teacher-only" data-go="explain"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
+        <button class="nav-item no-research" data-go="explain"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
         <button class="nav-item no-research" data-go="videos"><span class="nav-icon">▷</span><span class="videos-label">My videos</span></button>
         <button class="nav-item no-research" data-go="maths"><span class="nav-icon">∑</span><span>Solve maths</span></button>
         <button class="nav-item no-research" data-go="classes"><span class="nav-icon">◉</span><span class="classes-label">My classes</span></button>
@@ -153,6 +155,7 @@
         <div class="user-menu">
           <div class="user-avatar" id="user-avatar">P</div>
           <div><strong id="user-name">Professor</strong><small id="user-email">Faculty account</small></div>
+          <button id="logout-top" class="topbar-logout" type="button">Sign out</button>
         </div>
       </header>
 
@@ -167,6 +170,7 @@
               <p class="research-only">Get a detailed reviewer's report on your manuscript and a revised version ready to submit.</p>
               <div class="hero-actions teacher-only">
                 <button class="hero-primary" data-go="create"><span>+</span> Create a lesson</button>
+                <button class="hero-secondary" data-go="quick">Quick answer</button>
                 <button class="hero-secondary" data-go="explain">Explain a picture</button>
                 <button class="hero-secondary" data-go="quizzes">Start a live quiz</button>
                 <button class="hero-secondary" data-go="grade">Grade answers</button>
@@ -227,33 +231,39 @@
         <section class="page hidden" data-page="create">
           <div class="page-head">
             <div>
-              <span class="overline">NEW LESSON</span>
-              <h2>Create a lesson</h2>
-              <p>Tell us about the class. Everything else is prepared for you.</p>
+              <p class="student-greeting student-only student-welcome"></p>
+              <span class="overline"><span class="teacher-only">NEW LESSON</span><span class="student-only">LEARN A TOPIC</span></span>
+              <h2><span class="teacher-only">Create a lesson</span><span class="student-only">What do you want to understand?</span></h2>
+              <p class="teacher-only">Tell us about the class. Everything else is prepared for you.</p>
+              <p class="student-only">Search a topic or ask a question, the way you would ask a teacher. You get a study guide, slides and, if you like, an explainer video, written for you.</p>
+            </div>
+            <div class="mode-switch" role="group" aria-label="What do you need?">
+              <button type="button" class="selected" aria-pressed="true">Full package</button>
+              <button type="button" data-go="quick" aria-pressed="false">Quick answer</button>
             </div>
           </div>
 
           <div class="create-grid">
             <form id="teaching-form" class="lesson-form">
               <fieldset class="form-card">
-                <legend><b>1</b> What are you teaching?</legend>
-                <label class="field">Topic
-                  <input id="teach-topic" required minlength="3" maxlength="500" placeholder="e.g. Time value of money">
+                <legend><b>1</b> <span class="teacher-only">What are you teaching?</span><span class="student-only">Your topic or question</span></legend>
+                <label class="field"><span class="teacher-only">Topic</span><span class="student-only">Topic or question</span>
+                  <textarea id="teach-topic" class="topic-box" required minlength="3" maxlength="500" rows="2" placeholder="e.g. Time value of money"></textarea>
                 </label>
                 <div class="field-row">
-                  <label class="field"><span class="label-line">Course or programme <span class="optional">optional</span></span>
+                  <label class="field"><span class="label-line"><span class="teacher-only">Course or programme</span><span class="student-only">Your course or subject</span> <span class="optional">optional</span></span>
                     <input id="teach-course" placeholder="e.g. MBA Finance">
                   </label>
-                  <label class="field"><span class="label-line">Who is it for? <span class="optional">optional</span></span>
+                  <label class="field"><span class="label-line"><span class="teacher-only">Who is it for?</span><span class="student-only">Your level</span> <span class="optional">optional</span></span>
                     <input id="teach-audience" placeholder="e.g. First-year MBA students">
                   </label>
                 </div>
               </fieldset>
 
               <fieldset class="form-card">
-                <legend><b>2</b> Session details</legend>
+                <legend><b>2</b> <span class="teacher-only">Session details</span><span class="student-only">How deep to go</span></legend>
                 <div class="field-row">
-                  <div class="field">Session length
+                  <div class="field"><span class="teacher-only">Session length</span><span class="student-only">Study time</span>
                     <div class="input-suffix">
                       <input id="teach-duration" type="number" min="15" max="300" value="60" aria-label="Session length in minutes">
                       <span>minutes</span>
@@ -279,6 +289,7 @@
                 </label>
                 <label class="field"><span class="label-line">Anything else to include? <span class="optional">optional</span></span>
                   <textarea id="teach-instructions" placeholder="Must-cover points, examples you like, assessment style, things to leave out"></textarea>
+                  <small class="field-hint student-only">For example: an exam or assignment question, a case you are preparing, frameworks your course uses, or points to cover.</small>
                 </label>
               </fieldset>
 
@@ -287,7 +298,7 @@
                 <label class="toggle">
                   <input id="teach-web" type="checkbox" checked>
                   <span class="switch" aria-hidden="true"></span>
-                  <span><strong>Use current web sources</strong><small>Add recent, credible public sources to your own materials.</small></span>
+                  <span><strong>Use current web sources</strong><small class="teacher-only">Add recent, credible public sources to your own materials.</small><small class="student-only">Use recent, credible public sources, with links you can read further.</small></span>
                 </label>
                 <label class="toggle">
                   <input id="teach-video" type="checkbox" aria-controls="video-duration-settings" aria-expanded="false">
@@ -311,15 +322,17 @@
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon guide">▤</span><div><strong>Teacher's guide</strong><small>Word and PDF. Timings, answer keys, model answers and notes.</small></div></li>
-                <li><span class="out-icon slides">◫</span><div><strong>Student slides</strong><small>PowerPoint with diagrams, examples and quick checks.</small></div></li>
+                <li class="teacher-only"><span class="out-icon guide">▤</span><div><strong>Teacher's guide</strong><small>Word and PDF. Timings, answer keys, model answers and notes.</small></div></li>
+                <li class="teacher-only"><span class="out-icon slides">◫</span><div><strong>Student slides</strong><small>PowerPoint with diagrams, examples and quick checks.</small></div></li>
+                <li class="student-only"><span class="out-icon guide">▤</span><div><strong>Study guide</strong><small>Word and PDF. Explanations, worked examples, practice questions with answers, and sources.</small></div></li>
+                <li class="student-only"><span class="out-icon slides">◫</span><div><strong>Slides</strong><small>PowerPoint with diagrams and quick checks, to revise or present from.</small></div></li>
                 <li id="video-output" class="muted-out"><span class="out-icon video">▷</span><div><strong>Explainer video</strong><small id="video-output-note">Optional. Turn it on in step 3.</small></div></li>
               </ul>
-              <div class="materials-note" id="materials-note"></div>
+              <div class="materials-note staff-only" id="materials-note"></div>
               <button class="primary-button" type="submit" form="teaching-form" id="submit-lesson">
                 <span>Create lesson</span><span aria-hidden="true">→</span>
               </button>
-              <p class="fine-print">Most lessons are ready in a few minutes. Videos take longer.</p>
+              <p class="fine-print">Most are ready in a few minutes. Videos take longer.</p>
             </aside>
           </div>
         </section>
@@ -443,7 +456,7 @@
         <section class="page hidden" data-page="explain">
           <div class="page-head">
             <div>
-              <p class="student-greeting student-only" id="student-welcome"></p>
+              <p class="student-greeting student-only student-welcome" id="student-welcome"></p>
               <span class="overline">PICTURE EXPLAINER</span>
               <h2>Explain a picture</h2>
               <p>Upload a diagram, map, painting, chart or photo, or type a topic and we find a picture for you. You get a narrated video that tours the picture part by part.</p>
@@ -990,8 +1003,48 @@
         </div>
 
         <!-- One lesson or review: progress, downloads, preview -->
+        <!-- Quick Response: a direct answer and follow-ups -->
+        <section class="page hidden" data-page="quick">
+          <div class="page-head">
+            <div>
+              <p class="student-greeting student-only student-welcome"></p>
+              <span class="overline">QUICK RESPONSE</span>
+              <h2>Ask anything</h2>
+              <p>A clear, direct answer to your question in a few seconds, with follow-up questions in the same conversation.</p>
+            </div>
+            <div class="mode-switch" role="group" aria-label="What do you need?">
+              <button type="button" data-go="create" aria-pressed="false">Full package</button>
+              <button type="button" class="selected" aria-pressed="true">Quick answer</button>
+            </div>
+          </div>
+
+          <div class="quick-layout">
+            <div class="quick-main">
+              <div id="quick-conversation" class="quick-conversation" aria-live="polite"></div>
+              <form id="quick-form" class="quick-form form-card">
+                <label class="visually-hidden" for="quick-question">Your question</label>
+                <textarea id="quick-question" rows="3" maxlength="4000" required placeholder="Ask a question"></textarea>
+                <div class="quick-form-row">
+                  <label class="toggle compact">
+                    <input id="quick-web" type="checkbox" checked>
+                    <span class="switch" aria-hidden="true"></span>
+                    <span><strong>Use current web sources</strong><small>For recent facts, figures and news, with links.</small></span>
+                  </label>
+                  <button class="primary-button inline" id="quick-send" type="submit"><span>Ask</span><span aria-hidden="true">→</span></button>
+                </div>
+                <p class="fine-print">Press Ctrl + Enter to send. Check important facts against the sources.</p>
+              </form>
+            </div>
+            <aside class="panel quick-history">
+              <div class="panel-title-row"><h3>Recent questions</h3>
+                <button class="text-button" id="quick-new" type="button">+ New</button></div>
+              <div id="quick-threads" class="quick-threads"></div>
+            </aside>
+          </div>
+        </section>
+
         <section class="page hidden" data-page="lesson">
-          <button class="back-link" data-go="lessons">← My lessons</button>
+          <button class="back-link" data-go="lessons">← <span class="lessons-label">My lessons</span></button>
           <div class="lesson-head">
             <div>
               <span class="overline" id="lesson-kicker">LESSON</span>
@@ -1048,10 +1101,11 @@
           <div class="page-head">
             <div>
               <span class="overline">LIBRARY</span>
-              <h2>My lessons</h2>
-              <p>Open any lesson to download its files again.</p>
+              <h2 class="lessons-label">My lessons</h2>
+              <p class="teacher-only">Open any lesson to download its files again.</p>
+              <p class="student-only">Every topic you asked about, with its study guide, slides and video.</p>
             </div>
-            <button class="secondary-button" data-go="create">+ New lesson</button>
+            <button class="secondary-button" data-go="create"><span class="teacher-only">+ New lesson</span><span class="student-only">+ Learn a topic</span></button>
           </div>
           <div class="panel"><div id="lesson-list" class="lesson-rows"></div></div>
         </section>
@@ -1233,7 +1287,7 @@
         <label class="check-line"><input type="radio" name="consent-adult" value="yes"> I am 18 or older</label>
         <label class="check-line"><input type="radio" name="consent-adult" value="no"> I am under 18</label>
         <div id="consent-guardian" class="hidden">
-          <p class="fine-print">A parent or guardian must agree before you use Professor AI.</p>
+          <p class="fine-print">A parent or guardian must agree before you use Research Assistant.</p>
           <input id="guardian-name" maxlength="120" placeholder="Parent or guardian's name">
           <input id="guardian-email" type="email" maxlength="254" placeholder="Their email">
           <label class="check-line"><input type="checkbox" id="guardian-agrees"> My parent or guardian has read the notice and agrees.</label>
@@ -1284,6 +1338,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261228-names"></script>
+  <script src="/static/app.js?v=20261228-signout"></script>
 </body>
 </html>

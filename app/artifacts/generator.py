@@ -330,7 +330,11 @@ def create_artifacts(
     # them together shortens the post-generation wait without changing any output format.
     # The lesson language picks fonts that cover its script in every file.
     sample = " ".join(str(result.get(key) or "") for key in ("title", "summary"))
-    with languages.using_language(result.get("language"), sample), labels.using_labels(result.get("language")):
+    with (
+        languages.using_language(result.get("language"), sample),
+        labels.using_labels(result.get("language")),
+        labels.for_learner(bool(result.get("for_learner"))),
+    ):
         # Figures are drawn once and placed in the teacher's guide (DOCX and PDF).
         figures = _draw_figures(result, output_dir / FIGURES_DIR)
         guide = _with_figures(result, figures)

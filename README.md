@@ -1,4 +1,6 @@
-# Professor AI Workspace
+# Research Assistant by Kairoz Corporation
+
+(Formerly "Professor AI Workspace".)
 
 A deployable, multi-tenant workspace for professors with two assistants.
 
@@ -104,9 +106,20 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
 - After the first sign-in, everyone is asked once for their name. Teachers and researchers are
   greeted "Good morning, Professor <name>", students "Good morning, <name>"; the name is also used
   on classes and live quizzes and can be changed under Account and privacy.
+- **Two ways to ask, for teachers and students.** *Full package* (New lesson / Learn a topic) makes
+  the guide, slides and optional video. *Quick answer* (Quick answers in the sidebar) gives a
+  clear, direct written answer in a few seconds, with follow-up questions in the same
+  conversation, formulas, tables and, with web sources on, the pages it used. Answers are written
+  like an expert teacher's reply, without chatbot phrasing. Any answer can be turned into a full
+  package with one click. Conversations are private to the account and can be deleted.
 - Student accounts are separate. A student can sign in with any email (Gmail included) and gets a
-  private workspace too. Students see the picture explainer, Solve
-  maths, their classes and assignments, 3D models, and Account and privacy.
+  private workspace too. Students open on **Learn a topic**: they type any topic or question
+  (for example "How can Axis Bank grow its NRI banking for global Indians?") and get a study
+  pack written for them: a study guide (Word and PDF) with explanations, worked examples,
+  self-test questions with answers and sources, slides, and an optional narrated explainer
+  video. Their packs are listed under My study packs. Students also see the picture explainer,
+  Solve maths, their classes and assignments, 3D models, and Account and privacy. This is the
+  same for a student who joined through a class QR code and one who signed in on the portal.
   Teachers and researchers can use the picture explainer too (Explain a picture, Picture videos).
 - An email keeps its kind once it has signed in: a student email cannot open the teacher tools and
   the reverse. Use a different email for the other kind of account.
