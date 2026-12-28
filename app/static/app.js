@@ -73,10 +73,12 @@ const PORTAL_TEXT = {
     intro: "Sign in with your institutional email to review and revise your papers. We'll send you a one-time code.",
   },
 };
-const STUDENT_PAGES = ["create", "quick", "lessons", "explain", "videos", "lesson", "maths", "classes", "class", "join", "assignment", "models", "account"];
+// Students: Home, My classes, Research (Deep and Quick Search), Knowledge base, Solve maths, 3D models,
+// Account. Explain a picture and My videos are listed but switched off for now.
+const STUDENT_PAGES = ["start", "classes", "class", "join", "assignment", "deep", "quick", "knowledge", "maths", "lesson", "models", "account"];
 // Teacher and Researcher sign-ins open separate workspaces of one staff account.
-const RESEARCH_PAGES = ["home", "review", "reviews", "materials", "lesson", "join", "models", "account", "admin"];
-const TEACHER_ONLY_OUT = ["review", "reviews"];
+const RESEARCH_PAGES = ["home", "review", "reviews", "materials", "lesson", "join", "deep", "quick", "account", "admin"];
+const TEACHER_ONLY_OUT = ["review", "reviews", "deep", "start", "knowledge"];
 const WORKSPACE = {
   teacher: { name: "Teaching workspace", other: "researcher", switchLabel: "Switch to Research" },
   researcher: { name: "Research workspace", other: "teacher", switchLabel: "Switch to Teaching" },
@@ -289,7 +291,7 @@ $("#otp-verify").onsubmit = async (event) => {
     forgetOtherAccount(user.email);
     const pendingJoin = takePendingJoin(false);
     const landing = pendingJoin ? `join/${pendingJoin}`
-      : user.role === "student" ? "create" : currentPortal() === "researcher" ? "review" : "home";
+      : user.role === "student" ? "start" : currentPortal() === "researcher" ? "home" : "home";
     history.replaceState(null, "", `/#/${landing}`);
     // Start from a clean page so nothing from an earlier account stays in memory.
     location.reload();
@@ -385,6 +387,9 @@ const PAGE_TITLES = {
   explain: "Explain a picture",
   videos: "Picture videos",
   home: "Home",
+  start: "Home",
+  deep: "Deep Search",
+  knowledge: "Knowledge base",
   create: "New lesson",
   quick: "Quick answers",
   lessons: "My lessons",
@@ -433,8 +438,8 @@ function showWorkspace(user) {
     $("#user-email").textContent = user.email;
     $("#user-avatar").textContent = titleName.charAt(0) || "S";
     $("#workspace-scope").textContent = "Private to you";
-    $$(".classes-label").forEach((label) => { label.textContent = "My classes"; });
-    $$(".lessons-label").forEach((label) => { label.textContent = "My study packs"; });
+    $("#start-today").textContent = new Date()
+      .toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" }).toUpperCase();
     route();
     return;
   }
@@ -464,8 +469,8 @@ function go(page) {
 }
 
 function route() {
-  // Students land on "Learn a topic"; staff on Home.
-  const fallback = isStudent() ? "create" : "home";
+  // Students land on their Home; staff on Home.
+  const fallback = isStudent() ? "start" : "home";
   const [, page = fallback, id] = (location.hash || `#/${fallback}`).split("/");
   let name = PAGE_TITLES[page] ? page : fallback;
   // Each kind of account only sees its own tools.
@@ -483,13 +488,15 @@ function route() {
   });
   $("#crumb").textContent = name === "videos" && isStudent() ? "My videos"
     : name === "classes" && isStudent() ? "My classes"
-    : name === "create" && isStudent() ? "Learn a topic"
-    : name === "lessons" && isStudent() ? "My study packs"
+    : name === "quick" && (isStudent() || isResearcher()) ? "Quick Search"
     : name === "materials" && isResearcher() ? "Research files" : PAGE_TITLES[name];
   $(".sidebar").classList.remove("open");
   window.scrollTo({ top: 0 });
 
   if (name === "home") refreshHome();
+  if (name === "start") refreshStart();
+  if (name === "deep") refreshDeep(id);
+  if (name === "knowledge") refreshKnowledge();
   if (name === "lessons") refreshLessons();
   if (name === "materials") refreshMaterials();
   if (name === "create") refreshCreate();
@@ -3612,7 +3619,15 @@ async function refreshAdmin() {
         <div><strong>${data.institutions}</strong><small>Institutions</small></div></div>
       <div class="panel"><h3>Jobs</h3>${rows(data.jobs_7_days, [["type", "Type"], ["status", "Status"], ["count", "Count"]])}</div>
       <div class="panel"><h3>Use</h3>${rows(data.usage_7_days, [["kind", "Kind"], ["units", "Count"]])}</div>
-      <div class="panel"><h3>Recent failures</h3>${rows(data.recent_failures, [["when", "When"], ["type", "Type"], ["tenant", "Institution"], ["error", "Error"]])}</div>`;
+      <div class="panel"><h3>Recent failures</h3>${rows(data.recent_failures, [["when", "When"], ["type", "Type"], ["tenant", "Institution"], ["error", "Error"]])}</div>
+      <div class="panel"><h3>Research reports waiting for review</h3><div id="admin-held"><p class="empty">Loading...</p></div></div>`;
+    const held = await api("/api/deep-research/admin/held").catch(() => []);
+    $("#admin-held").innerHTML = held.length
+      ? held.map((item) => `<div class="mini-row"><div><strong>${escapeHtml(item.title || "Report")}</strong>
+          <small>${escapeHtml(item.owner)} · ${formatDate(item.started_at)}</small>
+          <ul>${item.failing.map((f) => `<li><b>${escapeHtml(f.id)}</b> ${escapeHtml(f.question || "")}${f.problem ? `: ${escapeHtml(f.problem)}` : ""}</li>`).join("")}</ul></div>
+          <button class="secondary-button" type="button" data-release="${escapeHtml(item.id)}">Release to the student</button></div>`).join("")
+      : '<p class="empty">No reports are waiting.</p>';
   } catch (error) {
     body.innerHTML = `<p class="empty">${escapeHtml(error.message)}</p>`;
   }
@@ -3819,6 +3834,11 @@ const QUICK_EXAMPLES = {
     "Explain the time value of money with a simple example",
     "What is the difference between mitosis and meiosis?",
   ],
+  researcher: [
+    "What are the main criticisms of the Technology Acceptance Model?",
+    "Which journals publish research on NRI remittance behaviour?",
+    "How do I choose between a fixed-effects and a random-effects model?",
+  ],
   teacher: [
     "How do I explain opportunity cost to first-year students?",
     "What is the difference between NPV and IRR, and when do they disagree?",
@@ -3839,7 +3859,7 @@ async function refreshQuick(id) {
 }
 
 function renderQuickEmpty() {
-  const examples = QUICK_EXAMPLES[isStudent() ? "student" : "teacher"];
+  const examples = QUICK_EXAMPLES[isStudent() ? "student" : isResearcher() ? "researcher" : "teacher"];
   $("#quick-question").placeholder = isStudent()
     ? "Ask about any topic, assignment or case you are working on"
     : "Ask about a topic, a concept to explain, or anything you are preparing";
@@ -3922,7 +3942,9 @@ function quickTurn(turn, last) {
   }
   const answer = turn.answer || {};
   const sources = (answer.sources || []).map((source, index) =>
-    `<li><a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${index + 1}. ${escapeHtml(source.title)}</a></li>`).join("");
+    source.url
+      ? `<li><a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${index + 1}. ${escapeHtml(source.title)}</a></li>`
+      : `<li><span>${index + 1}. ${escapeHtml(source.title)}</span></li>`).join("");
   const followUps = last && (answer.follow_ups || []).length
     ? `<div class="quick-chips">${answer.follow_ups.map((text) => `<button type="button" class="quick-chip" data-quick-ask="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("")}</div>`
     : "";
@@ -4027,5 +4049,598 @@ document.addEventListener("click", async (event) => {
     } catch (error) {
       alert(error.message);
     }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Student home (#/start)
+// ---------------------------------------------------------------------------
+
+async function refreshStart() {
+  const [classes, projects, threads, files] = await Promise.all([
+    api("/api/classes").catch(() => []),
+    api("/api/deep-research").catch(() => []),
+    api("/api/answers").catch(() => []),
+    api("/api/documents").catch(() => []),
+  ]);
+  $("#sstat-classes").textContent = (classes.classes || classes || []).length ?? 0;
+  $("#sstat-reports").textContent = projects.length;
+  $("#sstat-quick").textContent = threads.length;
+  $("#sstat-files").textContent = files.length;
+  $("#start-research").innerHTML = projects.length
+    ? projects.slice(0, 4).map(deepRow).join("")
+    : '<p class="empty">Start a Deep Search to get a full research report.</p>';
+  $("#start-quick").innerHTML = threads.length
+    ? threads.slice(0, 4).map((t) => `<a class="mini-row" href="#/quick/${escapeHtml(t.id)}"><strong>${escapeHtml(t.title)}</strong>
+        <small>${t.questions} question${t.questions === 1 ? "" : "s"} · ${formatDate(t.updated_at || t.started_at)}</small></a>`).join("")
+    : '<p class="empty">Ask a Quick Search for a direct answer.</p>';
+}
+
+// ---------------------------------------------------------------------------
+// Knowledge base (#/knowledge): a student's own files
+// ---------------------------------------------------------------------------
+
+async function refreshKnowledge() {
+  try {
+    const files = await api("/api/documents");
+    $("#knowledge-list").innerHTML = files.length
+      ? files.map((file) => `<div class="mini-row file-row"><div><strong>${escapeHtml(file.filename)}</strong>
+          <small>${Math.max(1, Math.round((file.size_bytes || 0) / 1024))} KB · ${formatDate(file.uploaded_at)}</small></div>
+          <button class="text-button danger" type="button" data-delete-file="${escapeHtml(file.id)}">Delete</button></div>`).join("")
+      : '<p class="empty">No files yet. Upload notes, readings or data to use in your research.</p>';
+  } catch (error) {
+    $("#knowledge-list").innerHTML = `<p class="notice error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+$("#knowledge-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const input = $("#knowledge-file");
+  if (!input.files.length) return;
+  const button = $("#knowledge-upload");
+  const message = $("#knowledge-message");
+  button.disabled = true;
+  try {
+    const data = new FormData();
+    data.append("collection", "knowledge_base");
+    data.append("file", input.files[0]);
+    const response = await fetch("/api/documents", { method: "POST", body: data });
+    await parseApiResponse(response, "/api/documents");
+    input.value = "";
+    message.className = "notice";
+    message.textContent = "Uploaded. Deep Search and Quick Search can now use it.";
+    refreshKnowledge();
+  } catch (error) {
+    message.className = "notice error";
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+document.addEventListener("click", async (event) => {
+  const remove = event.target.closest("[data-delete-file]");
+  if (!remove) return;
+  if (!confirm("Delete this file? Research that already used it keeps its report.")) return;
+  try {
+    await api(`/api/documents/${encodeURIComponent(remove.dataset.deleteFile)}`, { method: "DELETE" });
+    if (location.hash.startsWith("#/knowledge")) refreshKnowledge();
+    else if (location.hash.startsWith("#/materials")) refreshMaterials();
+  } catch (error) {
+    alert(error.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Deep Search (#/deep, #/deep/<id>): the business research framework
+// ---------------------------------------------------------------------------
+
+const VOICE_NAMES = {
+  auto: "Chosen for the question",
+  business_analyst: "Senior business research analyst",
+  professor: "Professor",
+  academician: "Academician",
+  market_researcher: "Market researcher",
+  thesis_researcher: "Thesis researcher",
+  media_researcher: "Media researcher",
+  political_researcher: "Political researcher",
+  general_researcher: "General researcher",
+};
+const DEEP_STAGES = {
+  planning: "Reading your question", needs_input: "Needs your input", questions: "Questions", brief: "Brief",
+  researching: "Researching", review: "Review", changing: "Making a change", held: "Held for review",
+  finalising: "Final checks", final: "Final", stopped: "Stopped", failed: "Could not finish",
+};
+const CHANGE_TYPES = {
+  wording: "Wording", emphasis: "Emphasis or layout", assumption: "Assumption", new_evidence: "New evidence",
+  new_question: "New question",
+};
+const deep = { project: null, selection: "" };
+
+function deepRow(item) {
+  return `<a class="mini-row" href="#/deep/${escapeHtml(item.id)}"><strong>${escapeHtml(item.title || "Research project")}</strong>
+    <small>${escapeHtml(DEEP_STAGES[item.stage] || item.stage || "")}${item.version ? ` · version ${item.version}` : ""} · ${formatDate(item.started_at)}</small></a>`;
+}
+
+async function refreshDeep(id) {
+  const home = $("#deep-home");
+  const view = $("#deep-project");
+  if (id) {
+    home.classList.add("hidden");
+    view.classList.remove("hidden");
+    await openDeep(id);
+    return;
+  }
+  deep.project = null;
+  view.classList.add("hidden");
+  home.classList.remove("hidden");
+  $("#deep-voice").innerHTML = Object.entries(VOICE_NAMES)
+    .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`).join("");
+  // Researchers write papers, grant reports and policy briefs rather than student projects.
+  if (isResearcher()) {
+    $("#deep-level").value = "Faculty or researcher";
+    $("#deep-org").placeholder = "e.g. Indian private banks, or one company";
+    $("#deep-team").placeholder = "e.g. A. Banerjee and S. Sen";
+    $("#deep-problem").placeholder = "e.g. How do digital onboarding rules affect NRI account opening at Indian private banks?";
+    $("#deep-outcome").placeholder = "e.g. 1. Map the rules 2. Measure the effect on account opening 3. Recommend policy changes";
+  }
+  try {
+    const files = await api("/api/documents");
+    $("#deep-files").innerHTML = files.length
+      ? files.map((file) => `<label class="check-row"><input type="checkbox" name="deep-file" value="${escapeHtml(file.id)}">
+          <span>${escapeHtml(file.filename)}</span></label>`).join("")
+      : `<p class="empty">No files yet. <button class="text-button" type="button" data-go="${isStudent() ? "knowledge" : "materials"}">Upload some</button> if you have survey results or data.</p>`;
+  } catch (_) {
+    $("#deep-files").innerHTML = "";
+  }
+  try {
+    const projects = await api("/api/deep-research");
+    $("#deep-list").innerHTML = projects.length ? projects.map(deepRow).join("")
+      : '<p class="empty">Your research projects will appear here.</p>';
+  } catch (error) {
+    $("#deep-list").innerHTML = `<p class="notice error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function deepInputs() {
+  return {
+    problem_statement: $("#deep-problem").value.trim(),
+    expected_outcome: $("#deep-outcome").value.trim(),
+    organisation: $("#deep-org").value.trim(),
+    sector: $("#deep-sector").value.trim(),
+    level: $("#deep-level").value,
+    institute: $("#deep-institute").value.trim(),
+    team_name: $("#deep-team").value.trim(),
+    voice_choice: $("#deep-voice").value,
+    file_ids: Array.from($$('input[name="deep-file"]:checked')).map((box) => box.value).slice(0, 5),
+  };
+}
+
+$("#deep-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const button = $("#deep-start");
+  button.disabled = true;
+  try {
+    const project = await api("/api/deep-research", { method: "POST", body: JSON.stringify(deepInputs()) });
+    event.target.reset();
+    go(`#/deep/${project.id}`);
+  } catch (error) {
+    alert(error.message);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+async function openDeep(id) {
+  const token = state.pollToken;
+  for (;;) {
+    let project;
+    try {
+      project = await api(`/api/deep-research/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (token !== state.pollToken) return;
+      $("#deep-project").innerHTML = `<button class="back-link" data-go="deep">← Deep Search</button><p class="notice error">${escapeHtml(error.message)}</p>`;
+      return;
+    }
+    if (token !== state.pollToken) return;
+    const changed = !deep.project || deep.project.id !== project.id || deep.project.stage !== project.stage
+      || deep.project.busy !== project.busy || JSON.stringify(deep.project.progress) !== JSON.stringify(project.progress)
+      || (deep.project.pending_change || {}).status !== (project.pending_change || {}).status
+      || deep.project.current_version !== project.current_version || deep.project.error !== project.error;
+    deep.project = project;
+    if (changed) renderDeep(project);
+    if (!project.busy) return;
+    await sleep(2500);
+    if (token !== state.pollToken) return;
+  }
+}
+
+function deepText(text, evidence) {
+  // [E1] or [E1; E2] become small links to the source list.
+  return quickInline(text || "").replace(/\[(E\d+(?:\s*[;,]\s*E\d+)*)\]/g, (_, ids) =>
+    ids.split(/\s*[;,]\s*/).map((id) => evidence[id]
+      ? `<a class="cite" href="#" data-cite="${id}" title="${escapeHtml(evidence[id].title || evidence[id].claim || "")}">${id}</a>`
+      : `<span class="cite missing">${id}</span>`).join(""));
+}
+
+function deepTable(title, header, rows) {
+  if (!rows.length) return "";
+  return `<div class="quick-table"><p class="table-title">${escapeHtml(title)}</p><table><thead><tr>${header.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function deepReport(p) {
+  const r = p.report || {};
+  const ev = Object.fromEntries((p.evidence_log || []).map((item) => [item.id, item]));
+  const t = (text) => deepText(text, ev);
+  const paras = (text) => String(text || "").split(/\n+/).filter(Boolean).map((x) => `<p>${t(x)}</p>`).join("");
+  const list = (items) => (items || []).length ? `<ul>${items.map((x) => `<li>${t(x)}</li>`).join("")}</ul>` : "";
+  const ids = (row) => (row.evidence_ids || []).map((id) => t(`[${id}]`)).join(" ");
+  const prob = r.problem || {};
+  const lit = r.literature_review || {};
+  const parts = {
+    1: paras(r.executive_summary),
+    2: `${paras(prob.statement)}<p><strong>Main question:</strong> ${t(prob.main_question)}</p>${list((prob.research_questions || []).map((q) => `${q.id}: ${q.text}`))}
+      ${prob.scope ? `<p><strong>Scope:</strong> ${t(prob.scope)}</p>` : ""}
+      ${prob.framework?.name ? `<p><strong>Framework:</strong> ${t(prob.framework.name)}, because ${t(prob.framework.why_it_fits)}. ${t(prob.evidence_base)}</p>` : ""}
+      ${deepTable("Expected outcomes and where they are answered", ["Expected outcome", "Answered in", "Status"],
+        (prob.expected_outcomes || []).map((o) => [t(`${o.id}: ${o.text}`), (o.answered_in || []).map((n) => `Part ${n}`).join(", ") || "-",
+          escapeHtml({ answered: "Answered", partly: "Partly", needs_data: "Needs data" }[o.status] || o.status || "")]))}`,
+    3: paras(r.context),
+    4: `${paras(r.needs_text)}${deepTable("Stakeholders and their needs", ["Group", "Goal", "Problem today", "Basis"],
+        (r.people_affected || []).map((g) => [t(g.group), t(g.goal), t(g.problem), g.hypothesis ? "Hypothesis" : ids(g)]))}
+      ${r.priority_group?.group ? `<p><strong>Priority group:</strong> ${t(r.priority_group.group)}, because ${t(r.priority_group.reason)}</p>` : ""}`,
+    5: `${paras(r.competitors_text)}${deepTable("Competitors and existing solutions", ["Player", "What it does well", "Where it is weak", "Source"],
+        (r.existing_solutions || []).map((c) => [t(c.player), t(c.strength), t(c.weakness), ids(c)]))}`,
+    6: `${deepTable("Findings", ["Question", "Finding", "Confidence"], (r.findings || []).map((f) => [escapeHtml(f.rq_id), `${t(f.finding)} ${ids(f)}`,
+        `<span class="conf ${escapeHtml(f.confidence)}">${escapeHtml(f.confidence || "")}</span> ${t(f.confidence_reason)}`]))}${paras(r.discussion)}`,
+    7: `${paras(r.recommendations_text)}${deepTable("Ideas scored (judgement)", ["Idea", "Value", "Feasibility", "Return", "Total"],
+        (r.recommendations || []).map((x) => { const s = x.scores || {}; return [t(x.idea), s.value, s.feasibility, s.return_or_impact,
+          (s.value || 0) + (s.feasibility || 0) + (s.return_or_impact || 0)]; }))}
+      ${(r.recommendations || []).map((x) => `<div class="deep-idea"><h5>${t(x.idea)}</h5><p>${t(x.how_it_works)} <small>Delivers ${escapeHtml((x.delivers || []).join(", "))}</small></p>
+        ${x.business_case?.result ? `<p><strong>Business case:</strong> ${t(x.business_case.result)}</p>${list(x.business_case.assumptions)}` : ""}</div>`).join("")}
+      ${r.rejected_option?.idea ? `<p><strong>Rejected option:</strong> ${t(r.rejected_option.idea)}. ${t(r.rejected_option.reason)}</p>` : ""}
+      ${r.counter_argument ? `<p><strong>The strongest argument against:</strong> ${t(r.counter_argument)}</p>` : ""}`,
+    8: `${paras(r.roadmap_text)}${deepTable("Roadmap and measures", ["Phase", "Work", "Owner", "Measure", "Condition to continue"],
+        (r.roadmap || []).map((x) => [t(x.phase), t(x.work), t(x.owner), t(x.measure), t(x.condition)]))}`,
+    9: `${list((r.risks || []).map((x) => `Risk: ${x.risk} (likelihood ${x.likelihood}, impact ${x.impact}). Reduced by: ${x.action}`))}
+      ${list((r.limitations || []).map((x) => `Limitation: ${x}`))}${list((r.not_found || []).map((x) => `Not found: ${x}`))}
+      ${list((r.data_to_collect || []).map((x) => `To be collected: ${x}`))}${r.ethics ? `<p><strong>Ethics:</strong> ${t(r.ethics)}</p>` : ""}
+      ${list((r.further_research || []).map((x) => `Further research: ${x}`))}`,
+    10: `${paras(lit.review)}${lit.gap ? `<p><strong>The gap:</strong> ${t(lit.gap)}</p>` : ""}${deepTable("Studies used", ["Study", "Method and sample", "Finding"],
+        (lit.studies || []).map((s) => [t(`[${s.evidence_id}]`), t(s.method_and_sample), t(s.finding)]))}`,
+    11: deepTable("Method", ["Item", "What was done"], Object.entries(r.method || {}).map(([k, v]) => [escapeHtml(k.charAt(0).toUpperCase() + k.slice(1)), t(v)])),
+    12: `<p><strong>AI use statement:</strong> ${t(r.ai_use_statement)}</p><p class="field-hint">References are built from the sources below in APA 7 style when you export.</p>`,
+  };
+  const order = (p.plan?.layout === "thesis") ? [1, 2, 10, 11, 3, 4, 5, 6, 7, 8, 9, 12] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  const sources = (p.evidence_log || []).map((item) => `<li id="src-${escapeHtml(item.id)}"><b>${escapeHtml(item.id)}</b>
+    <span class="grade grade-${escapeHtml(item.grade || "C")}">${escapeHtml(item.grade || "")}</span>
+    ${item.url && !item.url.startsWith("file:") ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || item.url)}</a>` : escapeHtml(item.title || item.publisher || "Your file")}
+    <small>${escapeHtml(item.publisher || "")}${item.date ? `, ${escapeHtml(item.date)}` : ""}${item.quote_verified === false && item.source === "web" ? " · quote not matched to the page" : ""}</small>
+    <div class="src-claim">${escapeHtml(item.claim || "")}</div></li>`).join("");
+  return `<article class="deep-report" id="deep-report">
+    <h1>${escapeHtml(r.title || "Research report")}</h1>
+    ${(r.keywords || []).length ? `<p class="keywords">Keywords: ${escapeHtml(r.keywords.join(", "))}</p>` : ""}
+    ${order.map((n, i) => `<section class="deep-part" data-part="${n}"><h3>${i + 1}. ${escapeHtml(p.parts[n])}</h3>${parts[n]}</section>`).join("")}
+    <section class="deep-part"><h3>Sources</h3><ol class="deep-sources">${sources}</ol></section>
+  </article>`;
+}
+
+function deepProgress(p) {
+  const steps = p.progress || [];
+  const long = p.stage === "researching" ? "A full report usually takes 5 to 15 minutes." : "This usually takes a minute or two.";
+  return `<div class="panel deep-progress"><h3>${escapeHtml(DEEP_STAGES[p.stage] || "Working")}...</h3>
+    <ol>${steps.map((s) => `<li class="${s.status}">${s.status === "done" ? "✓" : '<span class="typing"><i></i><i></i><i></i></span>'} ${escapeHtml(s.step)}</li>`).join("") || '<li class="running"><span class="typing"><i></i><i></i><i></i></span> Starting</li>'}</ol>
+    <p class="fine-print">${long} You can leave this page; it keeps going.</p></div>`;
+}
+
+function deepStepper(stage) {
+  const order = ["questions", "brief", "researching", "review", "final"];
+  const at = { planning: 0, needs_input: 0, questions: 0, brief: 1, researching: 2, held: 2, review: 3, changing: 3, finalising: 3, final: 4, stopped: 0, failed: 0 }[stage] ?? 0;
+  const names = ["Questions", "Brief", "Report", "Review and change", "Final"];
+  return `<ol class="deep-stepper">${order.map((_, i) => `<li class="${i < at ? "done" : i === at ? "now" : ""}">${names[i]}</li>`).join("")}</ol>`;
+}
+
+function deepQuestions(p) {
+  const qs = p.plan.questions || [];
+  return `<form class="form-card" id="deep-answers"><h3>A few questions first</h3>
+    <p class="field-hint">Each answer changes the ${p.audience === "researcher" ? "paper" : "report"}. Most come with a suggested answer you can keep; skip any except question 4.</p>
+    ${qs.map((q) => `<div class="field deep-q"><span><b>${escapeHtml(q.id)}</b> ${escapeHtml(q.text)}</span>
+      ${q.what_it_changes ? `<small class="field-hint">Changes: ${escapeHtml(q.what_it_changes)}</small>` : ""}
+      ${(q.choices || []).length ? `<div class="quick-chips">${q.choices.map((c) => `<button type="button" class="quick-chip" data-fill="${escapeHtml(q.id)}" data-value="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}</div>` : ""}
+      <textarea rows="2" data-question="${escapeHtml(q.id)}" ${q.id === "Q4" ? "required" : ""} placeholder="${q.id === "Q4"
+        ? (p.audience === "researcher" ? "e.g. Yes, the journal allows AI assistance if it is disclosed; thesis layout, 6,000 words, APA 7"
+          : "e.g. Yes, AI-assisted work is allowed with a statement; standard layout, 3,500 words, APA 7") : ""}">${escapeHtml(q.suggested_answer || "")}</textarea>
+      ${q.id !== "Q4" ? `<label class="check-row"><input type="checkbox" data-skip="${escapeHtml(q.id)}"> <span>Skip: use the suggested answer</span></label>` : ""}</div>`).join("")}
+    <label class="field">Expert voice<select id="deep-answer-voice">${Object.entries(VOICE_NAMES).map(([v, l]) =>
+      `<option value="${v}" ${v === (p.inputs.voice_choice || "auto") ? "selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>
+    <button class="primary-button" type="submit"><span>Continue</span><span aria-hidden="true">→</span></button></form>`;
+}
+
+function deepBrief(p) {
+  const b = p.plan;
+  const outcome = Object.fromEntries((b.outcomes || []).map((o) => [o.id, o.text]));
+  return `<div class="form-card deep-brief"><h3>Your brief</h3><p class="field-hint">Research starts only after you confirm this page.</p>
+    <dl>
+      <dt>Main question</dt><dd>${escapeHtml(b.main_question || "")}</dd>
+      <dt>Research questions</dt><dd>${(b.research_questions || []).map((q) => `${escapeHtml(q.id)}: ${escapeHtml(q.text)}`).join("<br>")}</dd>
+      <dt>Expected outcomes, most important first</dt><dd>${(b.outcome_order || Object.keys(outcome)).map((id) => `${escapeHtml(id)}: ${escapeHtml(outcome[id] || "")}`).join("<br>")}</dd>
+      <dt>Covers</dt><dd>${escapeHtml(b.scope?.covers || "")}</dd><dt>Leaves out</dt><dd>${escapeHtml(b.scope?.excludes || "")}</dd>
+      <dt>Framework</dt><dd>${escapeHtml(b.framework?.name || "")}${b.framework?.why_it_fits ? `: ${escapeHtml(b.framework.why_it_fits)}` : ""}</dd>
+      <dt>Voice, layout, length and referencing</dt><dd>${escapeHtml(VOICE_NAMES[b.expert_voice] || b.expert_voice || "")}, ${escapeHtml(b.layout || "standard")} layout,
+        ${escapeHtml(String(b.word_limit || 3500))} words, ${escapeHtml(b.referencing_style || "APA 7")}</dd>
+      <dt>Project type</dt><dd>${escapeHtml((b.project_type || "").replace("_", " "))}${b.second_type ? ` and ${escapeHtml(b.second_type.replace("_", " "))}` : ""}</dd>
+      ${b.reader ? `<dt>Reader</dt><dd>${escapeHtml(b.reader)}</dd>` : ""}
+      <dt>Assumptions from skipped questions</dt><dd>${(b.assumptions || []).map(escapeHtml).join("<br>") || "None"}</dd>
+      <dt>Data still to be collected</dt><dd>${(b.data_to_collect || []).map(escapeHtml).join("<br>") || "None"}</dd>
+    </dl>
+    <div class="deep-actions"><button class="primary-button inline" type="button" data-deep="confirm"><span>Start the research</span><span aria-hidden="true">→</span></button>
+      <button class="secondary-button" type="button" data-deep="show-correct">Change something</button></div>
+    <form id="deep-correct" class="hidden"><label class="field">What should change?<textarea id="deep-correction" rows="2" required minlength="3"></textarea></label>
+      <button class="secondary-button" type="submit">Update the brief</button></form></div>`;
+}
+
+function deepInputForm(p) {
+  const i = p.inputs || {};
+  const issues = (p.plan.input_issues || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("");
+  return `<form class="form-card" id="deep-fix"><h3>Please check your project details</h3>${issues ? `<ul class="notice">${issues}</ul>` : ""}
+    <label class="field">Problem statement<textarea id="fix-problem" rows="3" required>${escapeHtml(i.problem_statement || "")}</textarea></label>
+    <label class="field">Expected outcome<textarea id="fix-outcome" rows="3" required>${escapeHtml(i.expected_outcome || "")}</textarea></label>
+    <div class="field-row"><label class="field">Organisation<input id="fix-org" value="${escapeHtml(i.organisation || "")}"></label>
+      <label class="field">Sector<input id="fix-sector" value="${escapeHtml(i.sector || "")}"></label></div>
+    <button class="primary-button" type="submit"><span>Check again</span><span aria-hidden="true">→</span></button></form>`;
+}
+
+function deepChecks(p) {
+  const answers = p.review.answers || [];
+  if (!answers.length) return "";
+  const passed = answers.filter((a) => a.answer === "yes").length;
+  const notRun = answers.filter((a) => a.answer === "not_run").length;
+  const mark = (a) => a.answer === "yes" ? "✓" : a.answer === "not_run" ? "–" : "✗";
+  return `<details class="panel deep-checks"><summary><h3>Quality checks</h3><span>${passed} of ${answers.length - notRun} passed${notRun ? `, ${notRun} not run here` : ""}</span></summary>
+    <ul>${answers.map((a) => `<li class="${a.answer === "yes" ? "ok" : a.answer === "not_run" ? "skip" : "bad"}"><b>${mark(a)} ${escapeHtml(a.id)}</b>
+      ${escapeHtml(a.question || "")}${a.problem ? `<small>${escapeHtml(a.problem)}</small>` : ""}</li>`).join("")}</ul></details>`;
+}
+
+function deepPending(p) {
+  const c = p.pending_change;
+  if (!c) return "";
+  const head = `<p class="pending-request">“${escapeHtml(c.request || "")}”</p>`;
+  if (c.status === "planning") return "";
+  if (c.status === "needs_answer") {
+    return `<div class="panel deep-pending"><h3>One question about your change</h3>${head}<p>${escapeHtml(c.question || c.message || "")}</p>
+      <form id="deep-change-answer"><textarea rows="2" id="deep-change-reply" required></textarea>
+      <div class="deep-actions"><button class="primary-button inline" type="submit">Send</button>
+      <button class="text-button" type="button" data-deep="cancel">Cancel</button></div></form></div>`;
+  }
+  if (c.status === "declined") {
+    return `<div class="panel deep-pending"><h3>The tool can't make this change</h3>${head}<p>${escapeHtml(c.message || "")}</p>
+      <button class="secondary-button" type="button" data-deep="cancel">OK</button></div>`;
+  }
+  if (c.status === "awaiting_confirm") {
+    const changes = c.plan?.changes || [];
+    return `<div class="panel deep-pending"><h3>Confirm this change</h3>${head}<p>${escapeHtml(c.message || "")}</p>
+      <ul>${changes.map((x) => `<li><b>${escapeHtml(CHANGE_TYPES[x.type] || x.type)}</b>: ${escapeHtml(x.instruction || "")}
+        <small>Parts ${escapeHtml((x.parts || []).join(", "))}${x.may_change_recommendation ? " · may change the main recommendation" : ""}</small></li>`).join("")}</ul>
+      <div class="deep-actions"><button class="primary-button inline" type="button" data-deep="confirm-change">Confirm</button>
+      <button class="text-button" type="button" data-deep="cancel">Cancel</button></div></div>`;
+  }
+  if (c.status === "proposed") {
+    const stop = c.review?.decision === "stop";
+    const failing = (c.review?.failing || []).join(", ");
+    return `<div class="panel deep-pending"><h3>Before and after</h3>${head}
+      ${(c.notes || []).length ? `<p class="field-hint">${c.notes.map(escapeHtml).join(" · ")}</p>` : ""}
+      ${(c.compare || []).map((x) => `<details><summary>Part ${x.part}: ${escapeHtml(x.name)}</summary>
+        <div class="compare"><div><span>Before</span><p>${escapeHtml(x.before).replace(/\n/g, "<br>")}</p></div>
+        <div><span>After</span><p>${escapeHtml(x.after).replace(/\n/g, "<br>")}</p></div></div></details>`).join("") || "<p>No text changed.</p>"}
+      <p class="${stop ? "notice error" : "field-hint"}">${stop ? `A quality check failed (${escapeHtml(failing)}), so this change cannot be kept.` : failing ? `Checks to look at: ${escapeHtml(failing)}` : "The checks for this change passed."}</p>
+      <div class="deep-actions">${stop ? "" : '<button class="primary-button inline" type="button" data-deep="keep">Keep</button>'}
+      <button class="secondary-button" type="button" data-deep="undo">Undo</button></div></div>`;
+  }
+  if (c.status === "error") {
+    return `<div class="panel deep-pending"><h3>The change could not be made</h3>${head}
+      <div class="deep-actions"><button class="secondary-button" type="button" data-deep="retry">Try again</button>
+      <button class="text-button" type="button" data-deep="undo">Discard it</button></div></div>`;
+  }
+  return "";
+}
+
+function deepSide(p) {
+  const final = p.stage === "final";
+  const downloads = (p.artifacts || []).map((a) => `<a class="secondary-button" href="/api/artifacts/${escapeHtml(a.id)}">Download ${a.type === "pdf" ? "PDF" : "Word"}</a>`).join("");
+  const open = p.pending_change && p.pending_change.status !== "planning";
+  const suggestions = (p.suggestions || []).map((s) => `<li><button type="button" class="deep-suggestion" data-suggest="${escapeHtml(s.id)}">
+      <strong>${escapeHtml(s.change)}</strong><small>${escapeHtml(s.reason || "")}</small>
+      <em>${escapeHtml(CHANGE_TYPES[s.type] || s.type)} · parts ${escapeHtml((s.parts || []).join(", "))}</em></button></li>`).join("");
+  const b = p.set_b || { questions: [], answers: {} };
+  const log = (p.change_log || []).slice().reverse().map((x) => `<li><b>${escapeHtml(x.status)}</b> ${escapeHtml(x.request || "")}${x.version ? ` <small>version ${x.version}</small>` : ""}</li>`).join("");
+  return `
+    ${final ? `<div class="panel deep-final"><h3>Your report is ready</h3><div class="deep-actions">${downloads}</div>
+      <p class="field-hint">${p.audience === "researcher"
+        ? "Check every source and disclose the AI assistance as your journal or funder requires. Run a similarity check before you submit."
+        : "Submit your own analysis: check the sources and keep the AI use statement. Run your institute's similarity checker before you submit."}</p></div>` : ""}
+    ${deepPending(p)}
+    ${!final && !open ? `<div class="panel"><h3>Suggestions</h3>${suggestions ? `<ul class="deep-suggestions">${suggestions}</ul>` : '<p class="empty">No suggestions right now.</p>'}</div>
+    <form class="panel" id="deep-change-form"><h3>Ask for a change</h3>
+      <p class="field-hint">For example “use 12% growth, not 14%”, “give more space to competitors” or “add HDFC Bank”. Select text in the report to comment on it.
+        ${p.new_evidence_left === 0 ? "This report has no new-evidence changes left." : `New-evidence changes left: ${p.new_evidence_left}.`}</p>
+      ${deep.selection ? `<blockquote class="deep-selection">${escapeHtml(deep.selection.slice(0, 400))} <button class="text-button" type="button" data-deep="clear-selection">Remove</button></blockquote>` : ""}
+      <textarea id="deep-change-text" rows="3" required minlength="3" maxlength="2000"></textarea>
+      <button class="primary-button inline" type="submit"><span>Send</span><span aria-hidden="true">→</span></button></form>` : ""}
+    ${deepChecks(p)}
+    ${!final ? `<form class="panel" id="deep-setb"><h3>Before the final version</h3>
+      <p class="field-hint">Answer these before you finalise. Question 3 must be “yes”.</p>
+      ${b.questions.map((q) => `<label class="field"><span><b>${q.id.slice(1)}.</b> ${escapeHtml(q.text)}</span>
+        ${q.id === "B3" ? `<ol class="deep-keysources">${(p.key_sources || []).map((s) => `<li>${s.url && !s.url.startsWith("file:") ? `<a href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.title || s.url)}</a>` : escapeHtml(s.title || "Your file")} <small>grade ${escapeHtml(s.grade || "")}</small></li>`).join("")}</ol>` : ""}
+        ${q.id === "B2" && (p.assumptions || []).length ? `<ul class="deep-assumptions">${p.assumptions.map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>` : ""}
+        <textarea rows="2" data-setb="${q.id}">${escapeHtml(b.answers[q.id] || "")}</textarea></label>`).join("")}
+      <div class="deep-actions"><button class="secondary-button" type="submit">Save answers</button>
+      <button class="primary-button inline" type="button" data-deep="finalise"><span>Finalise and export</span><span aria-hidden="true">→</span></button></div></form>` : ""}
+    <div class="panel"><h3>Versions</h3><ul class="deep-versions">${(p.versions || []).slice().reverse().map((v) => `<li class="${v.version === p.current_version ? "current" : ""}">
+      <b>Version ${v.version}</b>
+      ${v.version === p.current_version ? "<em>current</em>" : `<button class="text-button" type="button" data-restore="${v.version}">Restore</button>`}
+      <small>${escapeHtml(v.note || "")} · ${formatDate(v.created_at)}</small></li>`).join("")}</ul>
+      ${log ? `<h4>Changes</h4><ul class="deep-log">${log}</ul>` : ""}</div>`;
+}
+
+function renderDeep(p) {
+  const view = $("#deep-project");
+  const head = `<button class="back-link" data-go="deep">← Deep Search</button>
+    <div class="page-head"><div><span class="overline">${escapeHtml((DEEP_STAGES[p.stage] || p.stage || "").toUpperCase())}</span>
+      <h2>${escapeHtml(p.title || "Research project")}</h2>
+      <p>${escapeHtml([p.inputs?.organisation, p.inputs?.sector, p.inputs?.level].filter(Boolean).join(" · "))}</p>
+      </div>
+      ${p.busy ? "" : '<button class="text-button danger" type="button" data-deep="delete">Delete</button>'}</div>
+    ${deepStepper(p.stage)}
+    ${p.error ? `<p class="notice error">${escapeHtml(p.error)} ${p.busy ? "" : '<button class="text-button" type="button" data-deep="retry">Try again</button>'}</p>` : ""}`;
+  let body = "";
+  if (p.busy && !["review", "final"].includes(p.stage) && p.stage !== "changing") body = deepProgress(p);
+  else if (p.stage === "needs_input" || p.stage === "failed" && !p.plan?.status) body = p.stage === "failed" ? "" : deepInputForm(p);
+  else if (p.stage === "questions") body = deepQuestions(p);
+  else if (p.stage === "brief") body = deepBrief(p);
+  else if (p.stage === "stopped") body = `<div class="panel"><h3>The research was not started</h3><p>${escapeHtml(p.plan.stop_reason || "")}</p></div>`;
+  else if (p.stage === "held") {
+    body = `<div class="panel"><h3>Waiting for a review</h3><p>${escapeHtml(p.held_reason)}</p>
+      <ul>${(p.review.failing || []).map((id) => `<li>${escapeHtml(id)}: ${escapeHtml((p.review.answers.find((a) => a.id === id) || {}).question || "")}</li>`).join("")}</ul></div>`;
+  } else if (p.report) {
+    body = `<div class="deep-workspace"><div class="deep-main">${p.busy ? deepProgress(p) : ""}${deepReport(p)}</div>
+      <aside class="deep-side">${p.busy ? "" : deepSide(p)}</aside></div>`;
+  }
+  view.innerHTML = head + body;
+}
+
+async function deepCall(path, body) {
+  const p = deep.project;
+  try {
+    const project = await api(`/api/deep-research/${encodeURIComponent(p.id)}${path}`, { method: "POST", body: body ? JSON.stringify(body) : undefined });
+    deep.project = project;
+    renderDeep(project);
+    if (project.busy) openDeep(project.id);
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  if (!deep.project || !location.hash.startsWith("#/deep/")) return;
+  const cite = event.target.closest("[data-cite]");
+  if (cite) {
+    event.preventDefault();
+    const target = document.getElementById(`src-${cite.dataset.cite}`);
+    if (target) { target.scrollIntoView({ behavior: "smooth", block: "center" }); target.classList.add("flash"); setTimeout(() => target.classList.remove("flash"), 1500); }
+    return;
+  }
+  const fill = event.target.closest("[data-fill]");
+  if (fill) {
+    const box = document.querySelector(`[data-question="${fill.dataset.fill}"]`);
+    if (box) box.value = fill.dataset.value;
+    return;
+  }
+  const suggestion = event.target.closest("[data-suggest]");
+  if (suggestion) {
+    const s = (deep.project.suggestions || []).find((x) => x.id === suggestion.dataset.suggest);
+    if (s) deepCall("/changes", { request: s.change, suggestion_id: s.id, selection: "" });
+    return;
+  }
+  const restore = event.target.closest("[data-restore]");
+  if (restore) {
+    if (confirm(`Make version ${restore.dataset.restore} the current version?`)) deepCall(`/versions/${restore.dataset.restore}/restore`);
+    return;
+  }
+  const action = event.target.closest("[data-deep]")?.dataset.deep;
+  if (!action) return;
+  if (action === "confirm") deepCall("/brief/confirm");
+  if (action === "show-correct") $("#deep-correct").classList.toggle("hidden");
+  if (action === "confirm-change") deepCall("/changes/confirm");
+  if (action === "cancel") deepCall("/changes/cancel");
+  if (action === "keep") deepCall("/changes/keep");
+  if (action === "undo") deepCall("/changes/undo");
+  if (action === "retry") deepCall("/retry");
+  if (action === "clear-selection") { deep.selection = ""; renderDeep(deep.project); }
+  if (action === "finalise") {
+    await saveSetB(false);
+    deepCall("/finalise");
+  }
+  if (action === "delete" && confirm("Delete this research project and all its versions?")) {
+    try {
+      await api(`/api/deep-research/${encodeURIComponent(deep.project.id)}`, { method: "DELETE" });
+      go("deep");
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+});
+
+async function saveSetB(render = true) {
+  const answers = Object.fromEntries(Array.from($$("[data-setb]")).map((box) => [box.dataset.setb, box.value]));
+  try {
+    const project = await api(`/api/deep-research/${encodeURIComponent(deep.project.id)}/set-b`, { method: "POST", body: JSON.stringify({ answers }) });
+    deep.project = project;
+    if (render) renderDeep(project);
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+document.addEventListener("submit", (event) => {
+  if (!deep.project || !location.hash.startsWith("#/deep/")) return;
+  const form = event.target;
+  if (form.id === "deep-answers") {
+    event.preventDefault();
+    const answers = Array.from($$("[data-question]")).map((box) => ({
+      id: box.dataset.question, answer: box.value.trim(),
+      skipped: Boolean(document.querySelector(`[data-skip="${box.dataset.question}"]`)?.checked),
+    }));
+    deepCall("/answers", { answers, voice_choice: $("#deep-answer-voice").value });
+  } else if (form.id === "deep-correct") {
+    event.preventDefault();
+    deepCall("/brief/correct", { correction: $("#deep-correction").value.trim() });
+  } else if (form.id === "deep-fix") {
+    event.preventDefault();
+    const i = deep.project.inputs || {};
+    deepCall("/inputs", { ...i, problem_statement: $("#fix-problem").value.trim(), expected_outcome: $("#fix-outcome").value.trim(),
+      organisation: $("#fix-org").value.trim(), sector: $("#fix-sector").value.trim(), file_ids: [] });
+  } else if (form.id === "deep-change-form") {
+    event.preventDefault();
+    const request = $("#deep-change-text").value.trim();
+    const selection = deep.selection;
+    deep.selection = "";
+    deepCall("/changes", { request, selection, suggestion_id: "" });
+  } else if (form.id === "deep-change-answer") {
+    event.preventDefault();
+    const c = deep.project.pending_change || {};
+    const reply = $("#deep-change-reply").value.trim();
+    (async () => {
+      await api(`/api/deep-research/${encodeURIComponent(deep.project.id)}/changes/cancel`, { method: "POST" }).catch(() => null);
+      deepCall("/changes", { request: `${c.request} (${c.question} ${reply})`.slice(0, 2000), selection: c.selection || "", suggestion_id: c.suggestion_id || "" });
+    })();
+  } else if (form.id === "deep-setb") {
+    event.preventDefault();
+    saveSetB();
+  }
+});
+
+// Select text in the report to comment on it.
+document.addEventListener("mouseup", (event) => {
+  if (!event.target.closest("#deep-report")) return;
+  const text = String(window.getSelection() || "").trim();
+  if (text.length < 12 || !deep.project || deep.project.busy || deep.project.pending_change) return;
+  deep.selection = text.slice(0, 3000);
+  const form = $("#deep-change-form");
+  if (form) {
+    renderDeep(deep.project);
+    $("#deep-change-text").focus();
+  }
+});
+
+document.addEventListener("click", async (event) => {
+  const release = event.target.closest("[data-release]");
+  if (!release) return;
+  if (!confirm("Release this report? The student will see it with the failed checks listed.")) return;
+  try {
+    await api(`/api/deep-research/admin/${encodeURIComponent(release.dataset.release)}/release`, { method: "POST" });
+    refreshAdmin();
+  } catch (error) {
+    alert(error.message);
   }
 });

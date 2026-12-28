@@ -49,7 +49,7 @@ def test_a_student_asks_and_follows_up() -> None:
         assert client.get("/api/answers").json() == []
 
 
-def test_teachers_can_ask_but_not_from_the_research_workspace() -> None:
+def test_teachers_and_researchers_can_ask() -> None:
     with TestClient(app) as client:
         login(client, f"quick.{uuid.uuid4().hex[:6]}@college.edu", "teacher")
         started = client.post("/api/answers", json={"question": "How do I explain opportunity cost?"})
@@ -57,8 +57,9 @@ def test_teachers_can_ask_but_not_from_the_research_workspace() -> None:
         thread_id = started.json()["id"]
         assert client.delete(f"/api/answers/{thread_id}").status_code == 200
         assert client.get(f"/api/answers/{thread_id}").status_code == 404
+        # Researchers have Quick Search too, as their own conversations.
         client.post("/api/auth/portal", json={"portal": "researcher"})
-        assert client.post("/api/answers", json={"question": "Anything"}).status_code == 403
+        assert client.post("/api/answers", json={"question": "What is a panel regression?"}).status_code == 200
 
 
 def test_a_failed_answer_keeps_the_thread_and_can_be_retried(monkeypatch) -> None:
@@ -147,4 +148,4 @@ def test_the_page_offers_both_options() -> None:
         page = client.get("/").text
         script = client.get("/static/app.js").text
     assert 'data-page="quick"' in page and "Full package" in page and "Quick answer" in page
-    assert "/api/answers" in script and 'STUDENT_PAGES = ["create", "quick"' in script
+    assert "/api/answers" in script and '"deep", "quick", "knowledge"' in script

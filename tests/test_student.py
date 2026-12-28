@@ -73,7 +73,11 @@ def test_student_signs_in_to_a_private_workspace() -> None:
 
         # Teacher and researcher tools are closed to student accounts (study packs are open:
         # see tests/test_student_study.py).
-        assert client.get("/api/documents").status_code == 403
+        # Students see only their own knowledge base, and cannot upload course materials.
+        assert client.get("/api/documents").json() == []
+        upload = client.post("/api/documents", data={"collection": "previous_notes"},
+                             files={"file": ("n.txt", b"notes", "text/plain")})
+        assert upload.status_code == 422
         assert client.post("/api/agents/research", json={"manuscript_document_id": "x"}).status_code == 403
         assert client.get("/api/jobs").json() == []
 

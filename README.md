@@ -113,14 +113,45 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
   like an expert teacher's reply, without chatbot phrasing. Any answer can be turned into a full
   package with one click. Conversations are private to the account and can be deleted.
 - Student accounts are separate. A student can sign in with any email (Gmail included) and gets a
-  private workspace too. Students open on **Learn a topic**: they type any topic or question
-  (for example "How can Axis Bank grow its NRI banking for global Indians?") and get a study
-  pack written for them: a study guide (Word and PDF) with explanations, worked examples,
-  self-test questions with answers and sources, slides, and an optional narrated explainer
-  video. Their packs are listed under My study packs. Students also see the picture explainer,
-  Solve maths, their classes and assignments, 3D models, and Account and privacy. This is the
-  same for a student who joined through a class QR code and one who signed in on the portal.
-  Teachers and researchers can use the picture explainer too (Explain a picture, Picture videos).
+  private workspace too. The student sidebar is: Home, My classes, **Research** (Deep Search and
+  Quick Search), Knowledge base, Explain a picture and My videos (listed but switched off for
+  now: `STUDENT_PICTURE_TOOLS_ENABLED=true` turns them on), Solve maths, 3D models, and Account
+  and privacy. This is the same for a student who joined through a class QR code and one who
+  signed in on the portal. (The older study packs are switched off: `STUDENT_LESSONS_ENABLED`.)
+- The researcher sidebar is: Home, Paper reviews, Research files, **Research** (Deep Search and
+  Quick Search), and Account and privacy. Researchers have no 3D models.
+- **Quick Search** (students and researchers; teachers call it Quick answers) uses the OpenAI key
+  with web search and gives a direct answer with follow-ups. It also draws on the person's own
+  files (a student's knowledge base, a researcher's research files) when they help.
+- **Deep Search** (students and researchers) runs the Kairoz business research framework on
+  Claude (`ANTHROPIC_API_KEY`) with Claude's web search when that key is set, otherwise on the
+  OpenAI key (OpenAI web search), otherwise on the Gemini key (Grounding with Google Search); a
+  step one service cannot do (no credit, rate limit, unreachable) moves to the next. On OpenAI
+  the cited pages are still checked against the search results, but the quoted passages cannot
+  be matched to the page text, so the reviewer is told to confirm them. The page and the AI use
+  statement name the service that was used. Paper reviews work the same way: Claude checks the
+  claims when its key is set, otherwise OpenAI does. The planner checks the problem against
+  the expected outcome and asks up to five questions (the AI-permission question cannot be
+  skipped; "no" stops the work); the student confirms a one-page brief; then a researcher, analyst,
+  toolmaker (field, company-data and build projects), writer and editor produce a twelve-part
+  report. Eighteen quality checks follow: A1, A3, A4, A7, A8 and A14 to A17 are done by code (every
+  figure must match its source's quoted text, every cited page must be one the search really
+  returned, sums are recalculated) and a separate reviewer answers the rest with proof. A report
+  that still fails after two fixes is held until an admin releases it (Admin page). The student
+  then sees the report beside five Set B questions, three to five suggestions and a box for change
+  requests in plain words (or a comment on selected text); each change shows before and after and
+  is kept as a new version or undone. Finalise runs every check again and exports Word and PDF
+  with APA 7 references made by code, in the standard or thesis layout. Similarity (A18) needs the
+  institute's own checker. Settings: `DEEP_RESEARCH_*` in `.env.example`.
+- Deep Search adapts to who asks. Students get the framework as written (mentor, institute's AI
+  rules, standard layout). Researchers get a researcher version: the questions ask about the
+  target journal or funder and its AI rules, the brief defaults to the thesis (academic) layout,
+  the academician voice and 6,000 words, the literature review looks for ten to fifteen studies,
+  and the Set B questions ask about reviewers instead of a mentor.
+- The 20 MBA projects in `app/agents/deep_research/examples.json` (from Queries.xlsx) are the
+  planner's worked examples and its test set: `python scripts/eval_deep_research.py` plans each one
+  with itself left out of the examples and reports how many it typed as the framework does.
+- Teachers can use the picture explainer (Explain a picture, Picture videos).
 - An email keeps its kind once it has signed in: a student email cannot open the teacher tools and
   the reverse. Use a different email for the other kind of account.
 

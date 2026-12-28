@@ -51,7 +51,7 @@ def test_two_teachers_at_the_same_college_see_only_their_own_work() -> None:
         theirs = everything(second)
         assert note["id"] not in theirs["documents"]
         assert quiz["id"] not in theirs["quizzes"] and classroom["id"] not in theirs["classes"]
-        assert second.get(f"/api/documents/{note['id']}").status_code == 404
+        assert second.delete(f"/api/documents/{note['id']}").status_code == 404  # nor delete it
         assert second.get(f"/api/quizzes/{quiz['id']}").status_code == 404
 
         mine = everything(first)

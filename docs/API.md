@@ -77,7 +77,10 @@ Fields:
 - `collection`: `previous_notes` (lecture notes), `books` or `case_studies` (read by the Teaching
   Assistant); `research_papers` (related literature for paper reviews); or `manuscripts` (papers to
   review).
+- Students: `knowledge_base` only (their own resources for Deep and Quick Search).
 - `file`: PDF, DOCX, TXT, MD, or CSV
+
+`DELETE /api/documents/{id}` removes one of your own files.
 
 Example:
 
@@ -119,6 +122,39 @@ A done turn has `answer` = `{title, blocks, follow_ups, sources}` and `text` (pl
 cited. Settings: `QUICK_ANSWER_ENABLED`, `QUICK_ANSWER_MODEL` (empty = `OPENAI_MODEL`),
 `QUICK_ANSWER_REASONING_EFFORT` (default low), `QUICK_ANSWER_MAX_OUTPUT_TOKENS`,
 `QUICK_ANSWER_MAX_TURNS` (30 per conversation).
+
+## Deep Research (students and researchers)
+
+```http
+POST   /api/deep-research                     {problem_statement, expected_outcome, organisation, sector, level,
+                                               institute, team_name, voice_choice, file_ids}
+GET    /api/deep-research                     the account's projects
+GET    /api/deep-research/{id}                one project (poll while "busy" is true)
+POST   /api/deep-research/{id}/inputs         fix the five fields after "needs_input"
+POST   /api/deep-research/{id}/answers        {answers: [{id, answer, skipped}], voice_choice}; Q4 is required
+POST   /api/deep-research/{id}/brief/correct  {correction}
+POST   /api/deep-research/{id}/brief/confirm  start the research
+POST   /api/deep-research/{id}/changes        {request, selection, suggestion_id}
+POST   /api/deep-research/{id}/changes/confirm | cancel | keep | undo
+POST   /api/deep-research/{id}/versions/{n}/restore
+POST   /api/deep-research/{id}/set-b          {answers: {B1..B5}}
+POST   /api/deep-research/{id}/finalise       needs B3 answered "yes"; exports Word and PDF
+POST   /api/deep-research/{id}/retry          run the step that failed again
+DELETE /api/deep-research/{id}
+GET    /api/deep-research/admin/held          admins: reports held after failed checks
+POST   /api/deep-research/admin/{id}/release
+```
+
+`stage` is one of planning, needs_input, questions, brief, researching, review, changing, held,
+finalising, final, stopped (the institute does not allow AI-assisted work) or failed. Every Claude
+step runs in the background; `progress` lists the steps. `review.answers` holds A1 to A18 with
+`answer` (yes, no, cannot_tell, or not_run for A18), `proof`, `problem` and `by` (code, reviewer or
+both). A held report is not sent to the student (`report` is null) until an admin releases it.
+`pending_change.status` is planning, needs_answer, declined, awaiting_confirm, proposed or error;
+a proposed change has `compare` (each changed part, before and after) and its own `review`.
+Teachers in the Teaching workspace get 403. `engine` names the AI that wrote the project
+("Claude (Anthropic)" or "GPT (OpenAI)"): Claude when `ANTHROPIC_API_KEY` is set, otherwise OpenAI
+(`DEEP_RESEARCH_PROVIDER`).
 
 ## Teaching Assistant
 
