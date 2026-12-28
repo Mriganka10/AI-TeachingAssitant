@@ -73,7 +73,7 @@ const PORTAL_TEXT = {
     intro: "Sign in with your institutional email to review and revise your papers. We'll send you a one-time code.",
   },
 };
-const STUDENT_PAGES = ["explain", "videos", "lesson", "maths", "classes", "class", "join", "assignment", "models", "account"];
+const STUDENT_PAGES = ["create", "quick", "lessons", "explain", "videos", "lesson", "maths", "classes", "class", "join", "assignment", "models", "account"];
 // Teacher and Researcher sign-ins open separate workspaces of one staff account.
 const RESEARCH_PAGES = ["home", "review", "reviews", "materials", "lesson", "join", "models", "account", "admin"];
 const TEACHER_ONLY_OUT = ["review", "reviews"];
@@ -289,7 +289,7 @@ $("#otp-verify").onsubmit = async (event) => {
     forgetOtherAccount(user.email);
     const pendingJoin = takePendingJoin(false);
     const landing = pendingJoin ? `join/${pendingJoin}`
-      : user.role === "student" ? "explain" : currentPortal() === "researcher" ? "review" : "home";
+      : user.role === "student" ? "create" : currentPortal() === "researcher" ? "review" : "home";
     history.replaceState(null, "", `/#/${landing}`);
     // Start from a clean page so nothing from an earlier account stays in memory.
     location.reload();
@@ -331,7 +331,8 @@ function forgetOtherAccount(email) {
   } catch (_) { /* storage may be blocked */ }
 }
 
-$("#logout").onclick = async () => {
+// Sign out from the sidebar or from the top bar (always in view, whatever the screen height).
+async function signOut() {
   try {
     await api("/api/auth/logout", { method: "POST" });
   } finally {
@@ -339,7 +340,9 @@ $("#logout").onclick = async () => {
     try { sessionStorage.clear(); } catch (_) { /* storage may be blocked */ }
     location.href = "/login";
   }
-};
+}
+$("#logout").onclick = signOut;
+$("#logout-top").onclick = signOut;
 
 // One staff account, two workspaces: move between them without signing in again.
 $("#switch-workspace").onclick = async () => {
@@ -383,6 +386,7 @@ const PAGE_TITLES = {
   videos: "Picture videos",
   home: "Home",
   create: "New lesson",
+  quick: "Quick answers",
   lessons: "My lessons",
   review: "Review a paper",
   reviews: "Paper reviews",
@@ -423,19 +427,21 @@ function showWorkspace(user) {
   $("#workspace").classList.remove("hidden");
   if (isStudent()) {
     $("#user-name").textContent = titleName || "Student";
-    $("#student-welcome").textContent = user.name ? `${greeting()}, ${user.name}.` : `${greeting()}.`;
+    $$(".student-welcome").forEach((line) => {
+      line.textContent = user.name ? `${greeting()}, ${user.name}.` : `${greeting()}.`;
+    });
     $("#user-email").textContent = user.email;
     $("#user-avatar").textContent = titleName.charAt(0) || "S";
     $("#workspace-scope").textContent = "Private to you";
     $$(".classes-label").forEach((label) => { label.textContent = "My classes"; });
-    $("#brand-sub").textContent = "Student workspace";
+    $$(".lessons-label").forEach((label) => { label.textContent = "My study packs"; });
     route();
     return;
   }
   $$(".videos-label").forEach((label) => { label.textContent = "Picture videos"; });
+  $$(".lessons-label").forEach((label) => { label.textContent = "My lessons"; });
   $$(".classes-label").forEach((label) => { label.textContent = "Classes"; });
   const workspace = WORKSPACE[state.portal];
-  $("#brand-sub").textContent = workspace.name;
   $("#switch-label").textContent = workspace.switchLabel;
   $$(".materials-label").forEach((label) => { label.textContent = isResearcher() ? "Research files" : "Uploaded files"; });
   $("#collection").innerHTML = UPLOAD_KINDS[state.portal]
@@ -458,7 +464,8 @@ function go(page) {
 }
 
 function route() {
-  const fallback = isStudent() ? "explain" : "home";
+  // Students land on "Learn a topic"; staff on Home.
+  const fallback = isStudent() ? "create" : "home";
   const [, page = fallback, id] = (location.hash || `#/${fallback}`).split("/");
   let name = PAGE_TITLES[page] ? page : fallback;
   // Each kind of account only sees its own tools.
@@ -476,6 +483,8 @@ function route() {
   });
   $("#crumb").textContent = name === "videos" && isStudent() ? "My videos"
     : name === "classes" && isStudent() ? "My classes"
+    : name === "create" && isStudent() ? "Learn a topic"
+    : name === "lessons" && isStudent() ? "My study packs"
     : name === "materials" && isResearcher() ? "Research files" : PAGE_TITLES[name];
   $(".sidebar").classList.remove("open");
   window.scrollTo({ top: 0 });
@@ -498,6 +507,7 @@ function route() {
   if (name === "quiz" && id) openQuiz(id);
   if (name === "grade") refreshGrade();
   if (name === "assignment" && id) openAssignment(id);
+  if (name === "quick") refreshQuick(id);
   if (name === "models") refreshModels();
   if (name === "account") refreshAccount();
   if (name === "admin") refreshAdmin();
@@ -551,6 +561,13 @@ function lessonRow(job) {
 }
 
 function emptyLessons() {
+  if (isStudent()) {
+    return `<div class="empty">
+    <strong>No study packs yet</strong>
+    <span>Ask about any topic and get a study guide, slides and an explainer video written for you.</span>
+    <button class="secondary-button" data-go="create">+ Learn a topic</button>
+  </div>`;
+  }
   return `<div class="empty">
     <strong>No lessons yet</strong>
     <span>Your lessons will appear here, ready to download again at any time.</span>
@@ -705,6 +722,25 @@ $("#upload-form").onsubmit = async (event) => {
 
 async function refreshCreate() {
   syncVideoControls();
+  if (state.prefillTopic) {
+    // "Make a full package" from a quick answer: start from the same question.
+    $("#teach-topic").value = state.prefillTopic;
+    state.prefillTopic = "";
+  }
+  $("#submit-lesson span").textContent = submitLabel();
+  $("#teach-topic").placeholder = isStudent()
+    ? "e.g. How can Axis Bank grow its NRI banking and design new products and services for global Indians?"
+    : "e.g. Time value of money";
+  $("#teach-course").placeholder = isStudent() ? "e.g. MBA Marketing" : "e.g. MBA Finance";
+  $("#teach-audience").placeholder = isStudent() ? "e.g. First-year MBA student" : "e.g. First-year MBA students";
+  $("#teach-instructions").placeholder = isStudent()
+    ? "What you need it for and what to cover"
+    : "Must-cover points, examples you like, assessment style, things to leave out";
+  if (isStudent()) {
+    // Students have no course-material library; their study packs use the topic and web sources.
+    $("#teach-topic").focus();
+    return;
+  }
   try {
     const documents = await loadDocuments();
     const usable = documents.filter((doc) => LESSON_COLLECTIONS.includes(doc.collection)).length;
@@ -715,6 +751,10 @@ async function refreshCreate() {
     $("#materials-note").textContent = "";
   }
   $("#teach-topic").focus();
+}
+
+function submitLabel() {
+  return isStudent() ? "Create my study pack" : "Create lesson";
 }
 
 function syncVideoControls() {
@@ -786,7 +826,7 @@ $("#teaching-form").onsubmit = async (event) => {
       body: JSON.stringify({
         topic: $("#teach-topic").value.trim(),
         course: $("#teach-course").value.trim() || "General",
-        audience: $("#teach-audience").value.trim() || "University students",
+        audience: $("#teach-audience").value.trim() || (isStudent() ? "University student" : "University students"),
         duration_minutes: +$("#teach-duration").value,
         difficulty: $('input[name="difficulty"]:checked').value,
         instructions: $("#teach-instructions").value.trim(),
@@ -796,7 +836,7 @@ $("#teaching-form").onsubmit = async (event) => {
         ...(videoRequested
           ? { video_min_minutes: +$("#teach-video-min").value, video_max_minutes: +$("#teach-video-max").value }
           : {}),
-        collections: LESSON_COLLECTIONS,
+        collections: isStudent() ? [] : LESSON_COLLECTIONS,
       }),
     });
     rememberLanguage($("#teach-language").value.trim() || "English");
@@ -809,7 +849,7 @@ $("#teaching-form").onsubmit = async (event) => {
     alert(error.message);
   } finally {
     button.disabled = false;
-    button.querySelector("span").textContent = "Create lesson";
+    button.querySelector("span").textContent = submitLabel();
   }
 };
 
@@ -1307,8 +1347,16 @@ function renderSteps(job, videoRequested, hasVideo) {
   }
 }
 
+// A student's own lesson is a study pack: the guide is theirs, not a teacher's copy.
+function fileInfo(type) {
+  const info = FILES[type];
+  if (info && isStudent() && (type === "pdf" || type === "docx")) return { ...info, label: "Study guide" };
+  if (info && isStudent() && type === "pptx") return { ...info, label: "Slides" };
+  return info;
+}
+
 function downloadCard(artifact) {
-  const info = FILES[artifact.type] || { label: artifact.filename, note: "" };
+  const info = fileInfo(artifact.type) || { label: artifact.filename, note: "" };
   const note = [info.note, formatSize(artifact.size_bytes)].filter(Boolean).join(" · ");
   return `<a class="download" href="/api/artifacts/${escapeHtml(artifact.id)}" download>
     <span class="file-badge ${escapeHtml(artifact.type)}">${escapeHtml(artifact.type.toUpperCase())}</span>
@@ -1318,7 +1366,7 @@ function downloadCard(artifact) {
 }
 
 function pendingCard(type) {
-  const info = FILES[type];
+  const info = fileInfo(type);
   return `<div class="download pending">
     <span class="file-badge">${type.toUpperCase()}</span>
     <span><strong>${escapeHtml(info.label)}</strong><small>Being prepared...</small></span>
@@ -1359,8 +1407,8 @@ function renderDownloads(job, videoRequested) {
     reviewDownloads(job);
     return;
   }
-  $("#downloads-teacher-title").textContent = "For you";
-  $("#downloads-students-title").textContent = "For your students";
+  $("#downloads-teacher-title").textContent = isStudent() ? "Study guide" : "For you";
+  $("#downloads-students-title").textContent = isStudent() ? "Slides and video" : "For your students";
   const artifacts = job.artifacts || [];
   const have = new Set(artifacts.map((artifact) => artifact.type));
   const expected = ["docx", "pdf", "pptx", ...(videoRequested ? ["mp4"] : [])];
@@ -1571,7 +1619,7 @@ function syncSection(review, picture = false, other = "") {
   back.dataset.go = section;
   const videos = isStudent() ? "← My videos" : "← Picture videos";
   back.textContent = {
-    videos, reviews: "← Paper reviews", lessons: "← My lessons", maths: "← Solve maths", grade: "← Grade answers",
+    videos, reviews: "← Paper reviews", lessons: isStudent() ? "← My study packs" : "← My lessons", maths: "← Solve maths", grade: "← Grade answers",
   }[section];
   $$(".nav-item[data-go]").forEach((item) => {
     item.classList.toggle("active", item.dataset.go === section);
@@ -1629,11 +1677,13 @@ function renderLesson(job, elapsedSeconds) {
   } else if (job.status === "completed" && job.warning) {
     showNotice(job.warning, "warning");
   } else if (job.status === "completed") {
-    showNotice("Your lesson is ready. Share the slides and video with students, and keep the guide for yourself.");
+    showNotice(isStudent()
+      ? "Your study pack is ready. Start with the study guide, then try the questions before you read the answers."
+      : "Your lesson is ready. Share the slides and video with students, and keep the guide for yourself.");
   } else if (job.status === "documents_ready") {
     showNotice("Your guide and slides are ready to download. The video is still being recorded.");
   } else {
-    showNotice(`Working on it... (${elapsedSeconds}s). You can leave this page; the lesson keeps going and will appear in My lessons.`);
+    showNotice(`Working on it... (${elapsedSeconds}s). You can leave this page; it keeps going and will appear in ${isStudent() ? "My study packs" : "My lessons"}.`);
   }
 }
 
@@ -3757,3 +3807,225 @@ $("#model-photo-form").onsubmit = async (event) => {
   }
 };
 
+
+
+// ---------------------------------------------------------------------------
+// Quick Response: a direct answer to a question, with follow-ups (#/quick, #/quick/<id>)
+// ---------------------------------------------------------------------------
+
+const QUICK_EXAMPLES = {
+  student: [
+    "How can Axis Bank grow its NRI banking and design new products for global Indians?",
+    "Explain the time value of money with a simple example",
+    "What is the difference between mitosis and meiosis?",
+  ],
+  teacher: [
+    "How do I explain opportunity cost to first-year students?",
+    "What is the difference between NPV and IRR, and when do they disagree?",
+    "Give me three discussion questions on carbon pricing",
+  ],
+};
+const quick = { thread: null };
+
+async function refreshQuick(id) {
+  loadQuickThreads();
+  if (id) {
+    await openThread(id);
+  } else {
+    quick.thread = null;
+    renderQuickEmpty();
+    $("#quick-question").focus();
+  }
+}
+
+function renderQuickEmpty() {
+  const examples = QUICK_EXAMPLES[isStudent() ? "student" : "teacher"];
+  $("#quick-question").placeholder = isStudent()
+    ? "Ask about any topic, assignment or case you are working on"
+    : "Ask about a topic, a concept to explain, or anything you are preparing";
+  $("#quick-conversation").innerHTML = `<div class="quick-empty">
+    <strong>Try a question</strong>
+    <div class="quick-chips">${examples.map((text) => `<button type="button" class="quick-chip" data-quick-ask="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("")}</div>
+  </div>`;
+}
+
+async function loadQuickThreads() {
+  try {
+    const threads = await api("/api/answers");
+    $("#quick-threads").innerHTML = threads.length
+      ? threads.map((thread) => `<div class="quick-thread ${quick.thread?.id === thread.id ? "active" : ""}">
+          <a href="#/quick/${escapeHtml(thread.id)}"><strong>${escapeHtml(thread.title)}</strong>
+            <small>${thread.questions} question${thread.questions === 1 ? "" : "s"} · ${formatDate(thread.updated_at || thread.started_at)}</small></a>
+          <button class="text-button danger" type="button" data-quick-delete="${escapeHtml(thread.id)}" aria-label="Delete this conversation">×</button>
+        </div>`).join("")
+      : '<p class="empty">Your questions will appear here.</p>';
+  } catch (error) {
+    $("#quick-threads").innerHTML = `<p class="notice error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+async function openThread(id) {
+  const token = state.pollToken;
+  for (;;) {
+    let thread;
+    try {
+      thread = await api(`/api/answers/${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (token !== state.pollToken) return;
+      $("#quick-conversation").innerHTML = `<p class="notice error">${escapeHtml(error.message)}</p>`;
+      return;
+    }
+    if (token !== state.pollToken) return;
+    const wasPending = quick.thread?.id === id && quick.thread.turns.some((turn) => turn.status === "pending");
+    quick.thread = thread;
+    renderThread(thread);
+    const pending = thread.turns.some((turn) => turn.status === "pending");
+    if (!pending) {
+      if (wasPending) loadQuickThreads();
+      return;
+    }
+    await sleep(1500);
+    if (token !== state.pollToken) return;
+  }
+}
+
+function quickInline(text) {
+  return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
+}
+
+function quickBlock(block) {
+  const text = block.text || "";
+  switch (block.kind) {
+    case "heading": return `<h4>${quickInline(text)}</h4>`;
+    case "bullets": return `<ul>${(block.items || []).map((item) => `<li>${quickInline(item)}</li>`).join("")}</ul>`;
+    case "steps": return `<ol>${(block.items || []).map((item) => `<li>${quickInline(item)}</li>`).join("")}</ol>`;
+    case "formula": return `<div class="quick-formula">${block.mathml ? `<div class="math">${block.mathml}</div>` : `<code>${escapeHtml(block.latex || "")}</code>`}
+      ${text ? `<p>${quickInline(text)}</p>` : ""}</div>`;
+    case "example": return `<div class="quick-example"><span>Example</span><p>${quickInline(text)}</p></div>`;
+    case "table": {
+      const [head, ...rows] = block.rows || [];
+      return `<div class="quick-table"><table><thead><tr>${(head || []).map((cell) => `<th>${quickInline(cell)}</th>`).join("")}</tr></thead>
+        <tbody>${rows.map((row) => `<tr>${row.map((cell) => `<td>${quickInline(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    }
+    default: return `<p>${quickInline(text)}</p>`;
+  }
+}
+
+function quickTurn(turn, last) {
+  const question = `<div class="quick-question"><p>${quickInline(turn.question)}</p></div>`;
+  if (turn.status === "pending") {
+    return `${question}<div class="quick-answer pending"><span class="typing"><i></i><i></i><i></i></span> Writing the answer...</div>`;
+  }
+  if (turn.status === "failed") {
+    return `${question}<div class="quick-answer failed"><p>${escapeHtml(turn.error || "The answer could not be made.")}</p>
+      ${last ? '<button class="secondary-button" type="button" data-quick-retry>Try again</button>' : ""}</div>`;
+  }
+  const answer = turn.answer || {};
+  const sources = (answer.sources || []).map((source, index) =>
+    `<li><a href="${escapeHtml(source.url)}" target="_blank" rel="noopener noreferrer">${index + 1}. ${escapeHtml(source.title)}</a></li>`).join("");
+  const followUps = last && (answer.follow_ups || []).length
+    ? `<div class="quick-chips">${answer.follow_ups.map((text) => `<button type="button" class="quick-chip" data-quick-ask="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("")}</div>`
+    : "";
+  return `${question}<article class="quick-answer">
+    ${(answer.blocks || []).map(quickBlock).join("")}
+    ${sources ? `<div class="quick-sources"><span>Sources</span><ol>${sources}</ol></div>` : ""}
+    <div class="quick-actions">
+      <button class="text-button" type="button" data-quick-copy="${escapeHtml(turn.id)}">Copy</button>
+      <button class="text-button" type="button" data-quick-package="${escapeHtml(turn.id)}">${isStudent() ? "Make a study pack from this" : "Make a full lesson from this"}</button>
+    </div>
+  </article>${followUps}`;
+}
+
+function renderThread(thread) {
+  const turns = thread.turns || [];
+  $("#quick-conversation").innerHTML = turns.map((turn, index) => quickTurn(turn, index === turns.length - 1)).join("");
+  const busy = turns.some((turn) => turn.status === "pending");
+  $("#quick-send").disabled = busy;
+  $("#quick-question").placeholder = "Ask a follow-up question";
+  $$(".quick-thread").forEach((row) => row.classList.toggle("active", row.querySelector("a")?.getAttribute("href") === `#/quick/${thread.id}`));
+  const lastTurn = $("#quick-conversation").lastElementChild;
+  if (lastTurn && busy) lastTurn.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+async function sendQuick(question) {
+  const text = (question || "").trim();
+  if (text.length < 2) return;
+  const button = $("#quick-send");
+  button.disabled = true;
+  try {
+    const thread = quick.thread
+      ? await api(`/api/answers/${encodeURIComponent(quick.thread.id)}/ask`, { method: "POST", body: JSON.stringify({ question: text }) })
+      : await api("/api/answers", { method: "POST", body: JSON.stringify({ question: text, use_web_search: $("#quick-web").checked }) });
+    $("#quick-question").value = "";
+    quick.thread = thread;
+    renderThread(thread);
+    go(`#/quick/${thread.id}`);
+  } catch (error) {
+    alert(error.message);
+    button.disabled = false;
+  }
+}
+
+$("#quick-form").onsubmit = (event) => {
+  event.preventDefault();
+  sendQuick($("#quick-question").value);
+};
+$("#quick-question").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    sendQuick($("#quick-question").value);
+  }
+});
+$("#quick-new").onclick = () => {
+  quick.thread = null;
+  if (location.hash === "#/quick") refreshQuick();
+  else go("quick");
+};
+
+document.addEventListener("click", async (event) => {
+  const ask = event.target.closest("[data-quick-ask]");
+  if (ask) {
+    sendQuick(ask.dataset.quickAsk);
+    return;
+  }
+  const copy = event.target.closest("[data-quick-copy]");
+  if (copy) {
+    const turn = quick.thread?.turns.find((item) => item.id === copy.dataset.quickCopy);
+    try {
+      await navigator.clipboard.writeText(turn?.text || "");
+      copy.textContent = "Copied";
+      setTimeout(() => { copy.textContent = "Copy"; }, 1500);
+    } catch (_) {
+      alert("Copying is blocked in this browser. Select the text and copy it instead.");
+    }
+    return;
+  }
+  const make = event.target.closest("[data-quick-package]");
+  if (make) {
+    const turn = quick.thread?.turns.find((item) => item.id === make.dataset.quickPackage);
+    state.prefillTopic = (turn?.question || "").slice(0, 500);
+    go("create");
+    return;
+  }
+  if (event.target.closest("[data-quick-retry]") && quick.thread) {
+    try {
+      const thread = await api(`/api/answers/${encodeURIComponent(quick.thread.id)}/retry`, { method: "POST" });
+      quick.thread = thread;
+      openThread(thread.id);
+    } catch (error) {
+      alert(error.message);
+    }
+    return;
+  }
+  const remove = event.target.closest("[data-quick-delete]");
+  if (remove) {
+    if (!confirm("Delete this conversation?")) return;
+    try {
+      await api(`/api/answers/${encodeURIComponent(remove.dataset.quickDelete)}`, { method: "DELETE" });
+      if (quick.thread?.id === remove.dataset.quickDelete) go("quick");
+      else loadQuickThreads();
+    } catch (error) {
+      alert(error.message);
+    }
+  }
+});

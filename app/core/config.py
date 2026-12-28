@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "Professor AI Workspace"
+    app_name: str = "Research Assistant by Kairoz Corporation"
     environment: str = "local"
     secret_key: str = "local-development-only-change-me"
     database_url: str = "sqlite:///./data/professor_ai.db"
@@ -114,6 +114,14 @@ class Settings(BaseSettings):
     # Optional folder of extra font files (.ttf/.otf/.ttc) for languages the system fonts lack.
     font_dir: str | None = None
     student_video_enabled: bool = True
+    # Students can ask about any topic and get a study guide, slides and (optionally) a video.
+    student_lessons_enabled: bool = True
+    # Quick Response: a direct written answer to a question (teachers and students), as a thread.
+    quick_answer_enabled: bool = True
+    quick_answer_model: str = ""  # empty = OPENAI_MODEL
+    quick_answer_reasoning_effort: str = "low"
+    quick_answer_max_output_tokens: int = 8_000
+    quick_answer_max_turns: int = 30
     student_image_max_mb: int = 15
     student_video_model: str | None = None  # defaults to OPENAI_MODEL
     student_video_max_parts: int = 8

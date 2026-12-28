@@ -31,9 +31,12 @@ _SOURCES = (
     "app/artifacts/slides.py",
     "app/artifacts/video.py",
     "app/artifacts/image_video.py",
+    "app/artifacts/learner_labels.py",
 )
 _LABEL = re.compile(r"""\b(?:T|fmt)\(\s*"((?:[^"\\]|\\.)+)"\s*[,)]""")
 _current: ContextVar[dict[str, str] | None] = ContextVar("label_translations", default=None)
+# True while a student's study pack is built: teacher labels become learner labels.
+_learner: ContextVar[bool] = ContextVar("learner_labels", default=False)
 _lock = threading.Lock()
 
 SCHEMA = {
@@ -56,6 +59,8 @@ SCHEMA = {
 
 def T(text: str) -> str:
     """The label in the current lesson language (English when no translation is loaded)."""
+    if _learner.get():
+        text = _learner_text(text)
     table = _current.get()
     if not table:
         return text
@@ -69,6 +74,31 @@ def T(text: str) -> str:
     leading = text[: len(text) - len(text.lstrip())]
     trailing = text[len(text.rstrip()):]
     return f"{leading}{translated}{suffix}{trailing}"
+
+
+def _learner_text(text: str) -> str:
+    from app.artifacts.learner_labels import LEARNER_LABELS
+
+    core = text.strip()
+    suffix = ""
+    if core.endswith(":"):
+        core, suffix = core[:-1].rstrip(), ":"
+    swapped = LEARNER_LABELS.get(core)
+    if not swapped:
+        return text
+    leading = text[: len(text) - len(text.lstrip())]
+    trailing = text[len(text.rstrip()):]
+    return f"{leading}{swapped}{suffix}{trailing}"
+
+
+@contextmanager
+def for_learner(on: bool):
+    """Build a student's study pack: labels speak to the student instead of a teacher."""
+    token = _learner.set(bool(on))
+    try:
+        yield
+    finally:
+        _learner.reset(token)
 
 
 def fmt(template: str, **values) -> str:

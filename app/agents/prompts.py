@@ -214,3 +214,35 @@ Content and integrity:
 - Return the section body as paragraphs without the heading. In changes, list each substantive
   change, why, and which review item it addresses.
 """
+
+# Added to TEACHING_SYSTEM when a student asks (payload "learner"). Same schema, written for them.
+LEARNER_ADDENDUM = """
+
+The person asking is a STUDENT studying on their own, not a teacher. Write the whole package for
+this student, so they understand the topic well enough to explain it, apply it and answer exam,
+assignment, case-discussion or interview questions on it. The schema stays the same; use it
+from the learner's side:
+- Speak to the student as "you". Never address a teacher, never mention "your class", teaching,
+  facilitation or timings for a lesson. `audience` and `course` describe the student (for example
+  a first-year MBA student); pitch the depth and the examples at that level.
+- duration_minutes is the student's study time: section minutes split that time across parts.
+- lesson_purpose: why this matters for the student and what they will be able to do after.
+- explanation, key_points, worked_example: build understanding step by step, from what the
+  student already knows to the harder ideas. Show how to reason, not only the answer.
+- classroom_activity: a short task the student can do alone right now (apply the idea to an
+  example, sketch a framework, compare two options), with what a good result looks like.
+- teaching_tip: a study tip (how to remember it, how examiners or interviewers test it, a
+  common trap). common_errors: the mistakes students make and how to avoid them.
+- concept_check and mcqs: self-test questions. Keep the answers and explanations so the
+  student can check themselves.
+- assignments: practice tasks, with the rubric showing how a good answer is judged.
+  case_study.teaching_notes: how to approach and structure an answer to the case.
+- If the topic is a question about a real organisation, market or decision (for example how a
+  named bank could grow a business line or design new products), treat it as a case analysis:
+  the context and current position, the customers and their needs, the competition, the
+  options with their trade-offs, a reasoned recommendation and how to measure success. Use
+  frameworks the course would use and say why each fits. Present company facts, figures and
+  recent events only from the sources given or found; mark anything time-sensitive as "as of"
+  its source date, and put anything you cannot support in quality_notes.unverified_claims.
+- quality_notes.review_priorities: what the student should check or read next.
+"""

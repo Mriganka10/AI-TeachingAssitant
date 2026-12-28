@@ -860,3 +860,89 @@ math { font-size: 1.05em; }
 .account-name .inline-form { max-width: 520px; }
 #name-dialog .field { display: grid; gap: 6px; font-weight: 600; }
 #name-dialog input { padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }
+
+/* Students ask longer questions than a lesson topic. */
+#teach-topic.topic-box { min-height: 64px; resize: vertical; }
+
+/* Kairoz Corporation logo: the hourglass mark, white on the dark panels, teal on light ones. */
+.brand-logo { width: 48px; height: 48px; flex: none; object-fit: contain; }
+.brand-logo.small { width: 40px; height: 40px; }
+.mobile-brand .brand-logo.small { width: 38px; height: 38px; }
+.brand-name strong, .brand-name small { display: block; }
+.brand-name small { margin-top: 2px; font-size: 12px; font-weight: 500; opacity: .75; letter-spacing: .02em; }
+
+/* Full package / Quick answer switch on the create and quick pages. */
+.mode-switch { display: inline-flex; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: #fff; flex: none; }
+.mode-switch button { padding: 8px 16px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.mode-switch button.selected { background: var(--teal); color: #fff; cursor: default; }
+.mode-switch button:not(.selected):hover { color: var(--dark); background: var(--teal-soft); }
+
+/* Quick Response */
+.quick-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; }
+.quick-main { display: grid; gap: 16px; min-width: 0; }
+.quick-conversation { display: grid; gap: 14px; }
+.quick-empty { padding: 22px 24px; border: 1px dashed var(--line); border-radius: var(--radius); background: #fff; }
+.quick-empty strong { display: block; margin-bottom: 12px; color: var(--dark); }
+.quick-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.quick-chip { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--dark); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.quick-chip:hover { border-color: var(--teal); background: var(--teal-soft); }
+.quick-question { justify-self: end; max-width: 80%; padding: 12px 16px; border-radius: 16px 16px 4px 16px; background: var(--dark); color: #fff; }
+.quick-question p { margin: 0; font-size: 15px; line-height: 1.5; }
+.quick-answer { padding: 20px 24px; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; color: var(--ink); font-size: 15px; line-height: 1.65; }
+.quick-answer > :first-child { margin-top: 0; }
+.quick-answer p { margin: 0 0 12px; }
+.quick-answer h4 { margin: 18px 0 6px; color: var(--dark); font-size: 16px; }
+.quick-answer ul, .quick-answer ol { margin: 0 0 12px; padding-left: 22px; }
+.quick-answer li { margin-bottom: 5px; }
+.quick-answer.pending { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.quick-answer.failed { border-color: var(--coral); background: var(--coral-soft); }
+.quick-formula { margin: 4px 0 14px; padding: 12px 16px; border-radius: 12px; background: var(--page); }
+.quick-formula .math { overflow-x: auto; font-size: 18px; }
+.quick-formula p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+.quick-example { margin: 4px 0 14px; padding: 12px 16px; border-left: 4px solid var(--amber); border-radius: 0 12px 12px 0; background: var(--amber-soft); }
+.quick-example span { display: block; margin-bottom: 4px; color: var(--dark); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.quick-example p { margin: 0; }
+.quick-table { margin: 4px 0 14px; overflow-x: auto; }
+.quick-table table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.quick-table th, .quick-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.quick-table th { color: var(--dark); background: var(--page); }
+.quick-sources { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+.quick-sources span { color: var(--muted); font-weight: 700; }
+.quick-sources ol { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.quick-sources a { color: var(--teal); word-break: break-word; }
+.quick-actions { display: flex; gap: 16px; margin-top: 12px; }
+.quick-form { gap: 12px; }
+.quick-form textarea { width: 100%; min-height: 84px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; font: inherit; font-size: 15px; resize: vertical; box-sizing: border-box; }
+.quick-form-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.quick-form .toggle.compact { padding: 8px 12px; border: 0; }
+.quick-form .fine-print { margin: 0; }
+.quick-history h3 { margin: 0; }
+.panel-title-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.quick-threads { display: grid; gap: 4px; }
+.quick-thread { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 10px; }
+.quick-thread.active, .quick-thread:hover { background: var(--teal-soft); }
+.quick-thread a { flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.quick-thread strong, .quick-thread small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-thread strong { font-size: 13px; color: var(--dark); }
+.quick-thread small { color: var(--faint); font-size: 11px; }
+.typing { display: inline-flex; gap: 4px; }
+.typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); animation: typing 1.2s infinite ease-in-out; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes typing { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+@media (max-width: 1100px) { .quick-layout { grid-template-columns: 1fr; } .quick-history { order: -1; } .quick-question { max-width: 92%; } }
+@media (max-width: 640px) { .quick-form-row { flex-direction: column; align-items: stretch; } }
+
+/* The sidebar scrolls when the menu is taller than the screen, so Sign out is never cut off. */
+.sidebar { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }
+.sidebar .sidebar-spacer { min-height: 8px; }
+@media (max-height: 960px) and (min-width: 981px) {
+  .sidebar { padding-top: 18px; padding-bottom: 12px; }
+  .sidebar-brand { padding-bottom: 14px; }
+  .sidebar nav { gap: 1px; padding-top: 12px; }
+  .nav-item { padding: 8px 12px; }
+  .system-card { margin: 6px 2px; padding: 9px 12px; }
+}
+@media (max-height: 840px) and (min-width: 981px) { .system-card { display: none; } }
+.topbar-logout { margin-left: 6px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--dark); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.topbar-logout:hover { border-color: var(--teal); background: var(--teal-soft); }
+@media (max-width: 720px) { .topbar-logout { padding: 6px 10px; } }

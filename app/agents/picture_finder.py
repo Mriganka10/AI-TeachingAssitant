@@ -96,19 +96,25 @@ def _is_suitable(path: Path, topic: str) -> bool:
     return bool(answer.get("suitable"))
 
 
-def _fetch(candidate: dict, topic: str) -> dict | None:
-    """Download, save and check one candidate. None when it is unusable."""
+def _fetch(candidate: dict, topic: str) -> dict | str:
+    """Download, save and check one candidate. When it is unusable, why: "download", "check" or
+    "rejected"."""
     found_id = picture_id(str(candidate["url"]))
     folder = _folder()
     path = folder / f"{found_id}.jpg"
     try:
         if not path.exists():
             images._save_jpeg(images._get_bytes(candidate["url"]), path)
-        if not _is_suitable(path, topic):
-            return None
     except Exception as exc:  # noqa: BLE001 - one bad candidate must not stop the search
-        logger.info("Picture candidate skipped (%s): %s", candidate.get("title"), exc)
-        return None
+        logger.warning("Picture candidate could not be downloaded (%s): %s", candidate.get("title"), exc)
+        path.unlink(missing_ok=True)
+        return "download"
+    try:
+        if not _is_suitable(path, topic):
+            return "rejected"
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Picture candidate could not be checked (%s): %s", candidate.get("title"), exc)
+        return "check"
     meta = {"id": found_id, "title": candidate.get("title", ""), "credit": candidate.get("credit", ""),
             "source_url": candidate.get("page", ""), "topic": topic}
     (folder / f"{found_id}.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
@@ -141,14 +147,28 @@ def find_pictures(topic: str) -> list[dict]:
             break
     if failures == len(queries):
         raise PictureSearchError("The picture library could not be reached. Try again, or upload your own picture.")
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        checked = list(pool.map(lambda item: copy_context().run(_fetch, item, topic), candidates[:MAX_CANDIDATES]))
-    found = [meta for meta in checked if meta][:MAX_RESULTS]
-    if not found:
+    if not candidates:
         raise PictureSearchError(
-            "No clear, openly licensed picture was found for this. Try other words, or upload your own picture."
+            "No openly licensed picture was found for this. Try other words, or upload your own picture."
         )
-    return found
+    # Each download runs in a copy of this request's context (settings chosen for the request).
+    # Two at a time: the image servers slow down apps that ask for many files at once.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [pool.submit(copy_context().run, _fetch, item, topic) for item in candidates[:MAX_CANDIDATES]]
+        checked = [job.result() for job in jobs]
+    found = [meta for meta in checked if isinstance(meta, dict)][:MAX_RESULTS]
+    if found:
+        return found
+    if all(reason == "download" for reason in checked):
+        raise PictureSearchError(
+            "The picture library is busy and did not send the pictures. Try again in a minute, "
+            "or upload your own picture."
+        )
+    if all(reason in ("download", "check") for reason in checked):
+        raise PictureSearchError("The pictures could not be checked just now. Try again, or upload your own picture.")
+    raise PictureSearchError(
+        "No clear, openly licensed picture was found for this. Try other words, or upload your own picture."
+    )
 
 
 def load_found(found_id: str) -> tuple[Path, dict]:

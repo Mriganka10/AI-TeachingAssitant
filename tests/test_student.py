@@ -71,9 +71,10 @@ def test_student_signs_in_to_a_private_workspace() -> None:
         assert me["role"] == "student"
         assert me["tenant_id"].startswith("student-")  # not shared with other gmail.com users
 
-        # Teacher tools are closed to student accounts.
+        # Teacher and researcher tools are closed to student accounts (study packs are open:
+        # see tests/test_student_study.py).
         assert client.get("/api/documents").status_code == 403
-        assert client.post("/api/agents/teaching", json={"topic": "Photosynthesis"}).status_code == 403
+        assert client.post("/api/agents/research", json={"manuscript_document_id": "x"}).status_code == 403
         assert client.get("/api/jobs").json() == []
 
 
