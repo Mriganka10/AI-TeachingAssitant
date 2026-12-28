@@ -52,14 +52,19 @@ def is_student(role: str | None) -> bool:
 
 
 def tenant_for_user(email: str, role: str) -> str:
-    """Students get a private workspace of their own; staff share their institution's domain.
+    """Every account gets a private workspace of its own (see app/core/workspaces.py).
 
-    Many students sign in with public addresses (gmail.com and similar) or share a university
-    domain with their teachers, so a domain-wide workspace would let them see each other's work.
+    Many people sign in with public addresses (gmail.com and similar) or share a university
+    domain, so a domain-wide workspace would let them see each other's work. Staff can still be
+    grouped by domain with STAFF_WORKSPACE=institution.
     """
+    from app.core.workspaces import personal_tenant, staff_workspace_mode
+
     if is_student(role):
-        return "student-" + hashlib.sha256(email.encode("utf-8")).hexdigest()[:24]
-    return tenant_for_email(email)
+        return personal_tenant("student", email)
+    if staff_workspace_mode() == "institution":
+        return tenant_for_email(email)
+    return personal_tenant("staff", email)
 
 
 def _role_mismatch(user: User, wanted_role: str) -> bool:
@@ -87,6 +92,7 @@ class CurrentUser:
     role: str
     # Which workspace a staff session is in: "teacher" or "researcher". Students: "student".
     portal: str = "teacher"
+    name: str = ""  # what the person asked to be called ("" until they say)
 
 
 @dataclass(frozen=True)
@@ -202,7 +208,10 @@ class AuthService:
             )
         )
         db.commit()
-        return CurrentUser(user.id, user.email, user.tenant_id, user.role), token
+        from app.core.workspaces import ensure_own_workspace
+
+        ensure_own_workspace(db, user)
+        return CurrentUser(user.id, user.email, user.tenant_id, user.role, name=user.full_name or ""), token
 
     def logout(self, db: Session, token: str | None) -> None:
         if not token:
@@ -408,6 +417,8 @@ def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> C
     ).first()
     if not row or AuthService._aware(row.AuthSession.expires_at) <= datetime.now(UTC):
         raise HTTPException(status_code=401, detail="Session expired.")
-    user = row.User
+    from app.core.workspaces import ensure_own_workspace
+
+    user = ensure_own_workspace(db, row.User)
     portal = "student" if is_student(user.role) else staff_portal(request)
-    return CurrentUser(user.id, user.email, user.tenant_id, user.role, portal)
+    return CurrentUser(user.id, user.email, user.tenant_id, user.role, portal, user.full_name or "")

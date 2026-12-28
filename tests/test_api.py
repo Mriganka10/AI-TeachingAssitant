@@ -66,9 +66,10 @@ def test_research_endpoint_requires_an_uploaded_manuscript() -> None:
         assert invalid.status_code == 422
 
         # An unknown assistant type fails cleanly instead of running.
+        tenant = client.get("/api/auth/me").json()["tenant_id"]
         with SessionLocal() as db:
             legacy = AgentJob(
-                tenant_id="example-edu",
+                tenant_id=tenant,
                 created_by="professor@example.edu",
                 agent_type="synthesis",
                 request_payload={"research_topic": "Legacy synthesis"},

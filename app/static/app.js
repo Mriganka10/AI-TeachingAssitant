@@ -286,11 +286,14 @@ $("#otp-verify").onsubmit = async (event) => {
       body: JSON.stringify({ email, otp: $("#otp").value, portal: currentPortal() }),
     });
     rememberPortal();
+    forgetOtherAccount(user.email);
     const pendingJoin = takePendingJoin(false);
     const landing = pendingJoin ? `join/${pendingJoin}`
       : user.role === "student" ? "explain" : currentPortal() === "researcher" ? "review" : "home";
     history.replaceState(null, "", `/#/${landing}`);
-    showWorkspace(user);
+    // Start from a clean page so nothing from an earlier account stays in memory.
+    location.reload();
+    return;
   } catch (error) {
     setAuthMessage(error.message, true);
   } finally {
@@ -298,9 +301,44 @@ $("#otp-verify").onsubmit = async (event) => {
   }
 };
 
+// What this browser remembers for one account (language, quiz progress on this device). It is
+// cleared when that account signs out, and when a different account signs in.
+const ACCOUNT_KEYS = ["language", "quiz:name"];
+const ACCOUNT_KEY_PREFIXES = ["quiz:"];
+
+function clearAccountStorage() {
+  try {
+    ACCOUNT_KEYS.forEach((key) => localStorage.removeItem(key));
+    Object.keys(localStorage).filter((key) => ACCOUNT_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)))
+      .forEach((key) => localStorage.removeItem(key));
+    localStorage.removeItem("account");
+  } catch (_) { /* storage may be blocked */ }
+}
+
+// A short fingerprint of the email, so the browser can tell accounts apart without storing it.
+function accountMark(email) {
+  let hash = 0;
+  for (const char of String(email).toLowerCase()) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+  return hash.toString(36);
+}
+
+function forgetOtherAccount(email) {
+  try {
+    if (localStorage.getItem("account") !== accountMark(email)) {
+      clearAccountStorage();
+      localStorage.setItem("account", accountMark(email));
+    }
+  } catch (_) { /* storage may be blocked */ }
+}
+
 $("#logout").onclick = async () => {
-  await api("/api/auth/logout", { method: "POST" });
-  location.href = "/login";
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+  } finally {
+    clearAccountStorage();
+    try { sessionStorage.clear(); } catch (_) { /* storage may be blocked */ }
+    location.href = "/login";
+  }
 };
 
 // One staff account, two workspaces: move between them without signing in again.
@@ -359,13 +397,21 @@ function greeting() {
   return "Good evening";
 }
 
+function nameFromEmail(email) {
+  // "prof.sen@..." or "dr_rao@..." -> "Sen", "Rao": the title is added in greetings, so drop one.
+  return String(email || "").split("@")[0].replace(/[._-]+/g, " ").trim()
+    .replace(/^(prof|professor|dr)\s+(?=\S)/i, "")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 function showWorkspace(user) {
+  forgetOtherAccount(user.email);
   state.me = user;
-  checkAccount(); // privacy notice and, for learners, age / guardian consent (asked once)
-  // "prof.sen@..." or "dr_rao@..." -> "Sen", "Rao": the title is added below, so drop one in the email.
-  const displayName = user.email.split("@")[0].replace(/[._-]+/g, " ").trim()
-    .replace(/^(prof|professor|dr)\s+(?=\S)/i, "");
-  const titleName = displayName.replace(/\b\w/g, (letter) => letter.toUpperCase());
+  // First the name (asked once), then the privacy notice and, for learners, age / guardian consent.
+  if (user.needs_name) askForName(user);
+  else checkAccount();
+  // The name the person gave; until then, a guess from the email.
+  const titleName = (user.name || "").trim() || nameFromEmail(user.email);
   const generic = titleName.toLowerCase() === "professor";
   state.role = user.role || "professor";
   state.portal = isStudent() ? "student" : (user.portal === "researcher" ? "researcher" : "teacher");
@@ -377,6 +423,7 @@ function showWorkspace(user) {
   $("#workspace").classList.remove("hidden");
   if (isStudent()) {
     $("#user-name").textContent = titleName || "Student";
+    $("#student-welcome").textContent = user.name ? `${greeting()}, ${user.name}.` : `${greeting()}.`;
     $("#user-email").textContent = user.email;
     $("#user-avatar").textContent = titleName.charAt(0) || "S";
     $("#workspace-scope").textContent = "Private to you";
@@ -390,11 +437,11 @@ function showWorkspace(user) {
   const workspace = WORKSPACE[state.portal];
   $("#brand-sub").textContent = workspace.name;
   $("#switch-label").textContent = workspace.switchLabel;
-  $("#workspace-scope").textContent = "Private to your institution";
   $$(".materials-label").forEach((label) => { label.textContent = isResearcher() ? "Research files" : "Uploaded files"; });
   $("#collection").innerHTML = UPLOAD_KINDS[state.portal]
     .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`).join("");
   $("#user-name").textContent = generic ? "Professor" : `Prof. ${titleName}`;
+  $("#workspace-scope").textContent = "Private to you";
   $("#user-email").textContent = user.email;
   $("#user-avatar").textContent = titleName.charAt(0) || "P";
   $("#welcome").textContent = generic ? `${greeting()}, Professor.` : `${greeting()}, Professor ${titleName}.`;
@@ -446,6 +493,7 @@ function route() {
   if (name === "classes") refreshClasses();
   if (name === "class" && id) openClass(id);
   if (name === "join" && id) openJoin(id);
+  if (name === "join" && !$("#join-name").value) $("#join-name").value = state.me?.name || "";
   if (name === "quizzes") refreshQuizzes();
   if (name === "quiz" && id) openQuiz(id);
   if (name === "grade") refreshGrade();
@@ -2333,6 +2381,7 @@ async function openJoin(token) {
     }
     $("#join-confirm-form").classList.remove("hidden");
     $("#join-confirm-form").dataset.token = token;
+    if (!$("#join-confirm-name").value) $("#join-confirm-name").value = state.me?.name || "";
     $("#join-confirm-name").focus();
   } catch (error) {
     takePendingJoin(true);
@@ -3343,6 +3392,60 @@ boot();
 
 state.account = null;
 
+function askForName(user) {
+  const dialog = $("#name-dialog");
+  $("#name-why").textContent = isStudentRole(user.role)
+    ? "Your name appears in your greeting, on your classes and to your teachers. You can change it later in Account and privacy."
+    : 'Your name appears in your greeting ("Good morning, Professor ...") and on your classes. You can change it later in Account and privacy.';
+  $("#your-name").placeholder = isStudentRole(user.role) ? "e.g. Riya Das" : "e.g. Sameer Sharma";
+  $("#your-name").value = "";
+  dialog.classList.remove("hidden");
+  setTimeout(() => $("#your-name").focus(), 50);
+}
+
+function isStudentRole(role) {
+  return (role || "").toLowerCase() === "student";
+}
+
+async function saveName(name) {
+  const saved = await api("/api/account/name", { method: "POST", body: JSON.stringify({ name }) });
+  state.me = { ...state.me, name: saved.name, needs_name: false };
+  return saved.name;
+}
+
+$("#name-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const error = $("#name-error");
+  const button = event.target.querySelector("button");
+  error.classList.add("hidden");
+  button.disabled = true;
+  try {
+    await saveName($("#your-name").value.trim());
+    $("#name-dialog").classList.add("hidden");
+    showWorkspace(state.me);
+  } catch (err) {
+    error.textContent = err.message;
+    error.classList.remove("hidden");
+  } finally {
+    button.disabled = false;
+  }
+};
+
+$("#account-name-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const note = $("#account-name-note");
+  try {
+    const name = await saveName($("#account-name").value.trim());
+    $("#account-name").value = name;
+    note.className = "fine-print";
+    note.textContent = "Saved. Shown in your greeting and on your classes.";
+    showWorkspace(state.me);
+  } catch (err) {
+    note.className = "fine-print form-error";
+    note.textContent = err.message;
+  }
+};
+
 async function checkAccount() {
   try {
     state.account = await api("/api/account");
@@ -3398,6 +3501,7 @@ async function refreshAccount() {
     return;
   }
   state.account = account;
+  if (document.activeElement !== $("#account-name")) $("#account-name").value = account.name || "";
   const usage = account.usage || {};
   $("#usage-note").textContent = `Since ${new Date(usage.period_start).toLocaleDateString()}. Shown for your information only; nothing is limited.`;
   $("#usage-list").innerHTML = (usage.items || []).map((item) => `

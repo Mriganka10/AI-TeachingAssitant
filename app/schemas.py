@@ -214,6 +214,12 @@ class PracticeAnswer(BaseModel):
     answer: str = Field(min_length=1, max_length=200)
 
 
+class NameUpdate(BaseModel):
+    """What the person wants to be called, e.g. "Sameer Sharma"."""
+
+    name: str = Field(min_length=1, max_length=80)
+
+
 class PictureSearch(BaseModel):
     """A topic to find a picture for, for the picture explainer."""
 

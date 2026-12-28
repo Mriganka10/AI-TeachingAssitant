@@ -47,9 +47,80 @@ _REPLACEMENTS = (
 )
 
 
+# Characters the lesson writer sometimes types instead of LaTeX. The maths font has no glyph for
+# most of them (yᵢ was drawn as y¤), so they become the LaTeX they stand for.
+_SUBSCRIPTS = dict(zip("₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎ₐₑₒₓₕₖₗₘₙₚₛₜᵢⱼᵣᵤᵥ", "0123456789+-=()aeoxhklmnpstijruv", strict=True))
+_SUPERSCRIPTS = dict(zip("⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱᵀ", "0123456789+-=()niT", strict=True))
+_SYMBOLS = {
+    "−": "-", "–": "-", "×": r"\times ", "·": r"\cdot ", "⋅": r"\cdot ", "÷": r"\div ", "±": r"\pm ",
+    "∓": r"\mp ", "≤": r"\leq ", "≥": r"\geq ", "≠": r"\neq ", "≈": r"\approx ", "≡": r"\equiv ",
+    "∝": r"\propto ", "∞": r"\infty ", "∑": r"\sum ", "∏": r"\prod ", "∫": r"\int ", "∂": r"\partial ",
+    "∇": r"\nabla ", "∈": r"\in ", "∉": r"\notin ", "→": r"\rightarrow ", "←": r"\leftarrow ",
+    "⇒": r"\Rightarrow ", "⇔": r"\Leftrightarrow ", "↔": r"\leftrightarrow ", "°": r"^\circ ",
+    "′": "'", "″": "''", "…": r"\ldots ", "∀": r"\forall ", "∃": r"\exists ", "∅": r"\emptyset ",
+    "∪": r"\cup ", "∩": r"\cap ", "⊂": r"\subset ", "⊆": r"\subseteq ", "∧": r"\wedge ", "∨": r"\vee ",
+    "¬": r"\neg ", "∠": r"\angle ", "⊥": r"\perp ", "∥": r"\parallel ", "∴": r"\therefore ",
+    "Σ": r"\Sigma ", "Π": r"\Pi ", "Δ": r"\Delta ", "Ω": r"\Omega ", "Θ": r"\Theta ", "Λ": r"\Lambda ",
+    "Φ": r"\Phi ", "Ψ": r"\Psi ", "Γ": r"\Gamma ", "α": r"\alpha ", "β": r"\beta ", "γ": r"\gamma ",
+    "δ": r"\delta ", "ε": r"\epsilon ", "ζ": r"\zeta ", "η": r"\eta ", "θ": r"\theta ", "ι": r"\iota ",
+    "κ": r"\kappa ", "λ": r"\lambda ", "μ": r"\mu ", "ν": r"\nu ", "ξ": r"\xi ", "π": r"\pi ",
+    "ρ": r"\rho ", "σ": r"\sigma ", "τ": r"\tau ", "φ": r"\phi ", "χ": r"\chi ", "ψ": r"\psi ",
+    "ω": r"\omega ",
+}
+_FUNCTIONS = {"sin", "cos", "tan", "cot", "sec", "csc", "log", "ln", "exp", "lim", "max", "min", "det",
+              "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh"}
+_UPRIGHT_GROUP = re.compile(r"\\math(?:rm|bf|it|sf|tt|cal|bb)\s*\{[^{}]*\}")
+# A word of three or more letters, with any words after it ("correct predictions"), that is not
+# part of a command name such as \hat.
+_WORDS = re.compile(r"(?<![\\A-Za-z])[A-Za-z]{3,}(?:(?:\s+|\\ )[A-Za-z]{2,}(?![A-Za-z]))*(?![A-Za-z])")
+
+
+def _unicode_to_latex(text: str) -> str:
+    def scripts(table: dict[str, str], mark: str):
+        pattern = "[" + re.escape("".join(table)) + "]+"
+        return lambda value: re.sub(pattern, lambda m: mark + "{" + "".join(table[c] for c in m.group()) + "}",
+                                    value)
+
+    import unicodedata
+
+    # ŷ, x̄, ã: a letter with an accent mark becomes \\hat{y}, \\bar{x}, \\tilde{a}.
+    accents = {"\u0302": "hat", "\u0304": "bar", "\u0305": "bar", "\u0303": "tilde", "\u0307": "dot",
+               "\u0308": "ddot", "\u20d7": "vec"}
+    text = unicodedata.normalize("NFD", text)
+    text = re.sub("([A-Za-z])([" + "".join(accents) + "])",
+                  lambda m: "\\" + accents[m.group(2)] + "{" + m.group(1) + "}", text)
+    text = unicodedata.normalize("NFC", text)
+    text = scripts(_SUBSCRIPTS, "_")(text)
+    text = scripts(_SUPERSCRIPTS, "^")(text)
+    text = re.sub(r"√\s*(\([^()]*\)|\{[^{}]*\}|[A-Za-z0-9.]+)",
+                  lambda m: r"\sqrt{" + re.sub(r"^[({](.*)[)}]$", r"\1", m.group(1)) + "}", text)
+    text = text.replace("√", r"\surd ")
+    return "".join(_SYMBOLS.get(char, char) for char in text)
+
+
+def _words_upright(text: str) -> str:
+    """Words written into a formula keep their spaces and are set upright, as in a book.
+
+    In maths mode "correct predictions" would be drawn as one run of italic letters,
+    correctpredictions. Function names become their commands (sin -> \\sin)."""
+    def word(match: re.Match) -> str:
+        value = match.group()
+        if value in _FUNCTIONS:
+            return "\\" + value + " "
+        parts = re.split(r"\s+|\\ ", value)
+        return r"\mathrm{" + r"\ ".join(parts) + "}"
+
+    pieces, last = [], 0
+    for group in _UPRIGHT_GROUP.finditer(text):
+        pieces += [_WORDS.sub(word, text[last:group.start()]), group.group()]
+        last = group.end()
+    pieces.append(_WORDS.sub(word, text[last:]))
+    return "".join(pieces)
+
+
 def clean_latex(latex: str) -> list[str]:
     """Normalised LaTeX, one entry per line (environments and \\\\ breaks become lines)."""
-    text = str(latex or "").strip()
+    text = _unicode_to_latex(str(latex or "").strip())
     text = re.sub(r"^\$+|\$+$", "", text).strip()
     text = re.sub(r"^\\\[|\\\]$", "", text).strip()
     # Words in \text{...} keep their spaces (maths mode would drop them).
@@ -60,7 +131,7 @@ def clean_latex(latex: str) -> list[str]:
     )
     for pattern, replacement in _REPLACEMENTS:
         text = re.sub(pattern, replacement, text)
-    lines = [line.strip() for line in re.split(r"\\\\|\n", text)]
+    lines = [_words_upright(line.strip()) for line in re.split(r"\\\\|\n", text)]
     return [line for line in lines if line]
 
 

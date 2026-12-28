@@ -113,6 +113,7 @@ async function start(code) {
   $("#start-button").textContent = play.mode === "live" ? "Join the game" : "Start the quiz";
   if (info.signed_in_as) $("#name-input").placeholder = info.signed_in_as.split("@")[0];
   try { $("#name-input").value = localStorage.getItem("quiz:name") || ""; } catch (_) { /* ignore */ }
+  if (!$("#name-input").value && info.signed_in_name) $("#name-input").value = info.signed_in_name;
   show("name-step");
   if (!$("#name-input").value) $("#name-input").focus();
 }

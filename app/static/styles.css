@@ -852,3 +852,11 @@ math { font-size: 1.05em; }
 .picture-credit { margin: 6px 0 10px; color: var(--muted); font-size: 12px; }
 #find-message { text-align: left; margin: 6px 0 0; }
 .find-card a, .picture-credit a { color: var(--teal); font-weight: 600; }
+
+/* Names */
+.student-greeting { margin: 0 0 6px; color: var(--dark); font-size: 18px; font-weight: 700; }
+.student-greeting:empty { display: none; }
+.account-name { margin-bottom: 18px; }
+.account-name .inline-form { max-width: 520px; }
+#name-dialog .field { display: grid; gap: 6px; font-weight: 600; }
+#name-dialog input { padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; }

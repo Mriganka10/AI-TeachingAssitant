@@ -349,7 +349,7 @@ def join_class(
         return {**_class_summary(db, classroom), "joined": False}
     if not classroom.joining_open:
         raise HTTPException(status_code=403, detail="This class is not accepting new students right now.")
-    name = payload.display_name.strip() or user.email.split("@")[0].replace(".", " ").title()
+    name = payload.display_name.strip() or user.name or user.email.split("@")[0].replace(".", " ").title()
     db.add(ClassMember(class_id=classroom.id, user_id=user.id, email=user.email, display_name=name[:120]))
     try:
         db.commit()
@@ -923,6 +923,7 @@ def play_info(code: str, db: Session = Depends(get_db), user: CurrentUser | None
         "question_count": len(quiz.questions or []),
         "mode": quiz.mode or "self",
         "signed_in_as": user.email if user and is_student(user.role) else None,
+        "signed_in_name": user.name if user and is_student(user.role) else None,
     }
 
 

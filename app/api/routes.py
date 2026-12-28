@@ -194,7 +194,7 @@ def verify_otp(payload: OTPVerify, response: Response, request: Request, db: Ses
         request=request,
         details={"portal": payload.portal},
     )
-    return {"email": user.email, "role": user.role, "portal": portal}
+    return {"email": user.email, "role": user.role, "portal": portal, "name": user.name, "needs_name": not user.name}
 
 
 @router.post("/auth/logout")
@@ -207,7 +207,8 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 
 @router.get("/auth/me")
 def me(user: CurrentUser = Depends(current_user)):
-    return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": user.portal}
+    return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": user.portal,
+            "name": user.name, "needs_name": not user.name}
 
 
 @router.post("/auth/portal")
@@ -229,7 +230,8 @@ def switch_portal(
         request=request,
         details={"portal": payload.portal},
     )
-    return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": payload.portal}
+    return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": payload.portal,
+            "name": user.name, "needs_name": not user.name}
 
 
 @router.post("/documents")
