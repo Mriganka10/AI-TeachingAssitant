@@ -22,6 +22,7 @@ import html
 import json
 import logging
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -102,20 +103,32 @@ def licence_ok(short_name: str) -> bool:
     return bool(ALLOWED_LICENCES.match(name))
 
 
+COMMONS_MIMES = {"image/jpeg", "image/png", "image/webp", "image/tiff", "image/svg+xml"}
+
+
+class SearchUnavailable(RuntimeError):
+    """The picture service answered with an error (rate limit, blocked client, bad key)."""
+
+
 def search_commons(query: str, *, limit: int = 8) -> list[dict]:
-    """Openly licensed photos and drawings on Commons matching the query, best first."""
+    """Openly licensed photos, drawings and diagrams on Commons matching the query, best first.
+
+    SVG diagrams are included (most labelled anatomy, science and engineering diagrams on Commons
+    are SVG); Commons sends them as PNG thumbnails, which are used like any other picture."""
     params = {
         "action": "query",
         "format": "json",
         "generator": "search",
-        "gsrsearch": f"{query} filetype:bitmap",
+        "gsrsearch": query,
         "gsrnamespace": "6",
-        "gsrlimit": str(limit * 2),
+        "gsrlimit": str(limit * 3),
         "prop": "imageinfo",
         "iiprop": "url|extmetadata|size|mime",
         "iiurlwidth": str(COMMONS_THUMB_WIDTH),
     }
     data = _get_json(f"{COMMONS_API}?{urllib.parse.urlencode(params)}")
+    if data.get("error"):
+        raise SearchUnavailable(f"Commons: {(data['error'] or {}).get('code')} {(data['error'] or {}).get('info', '')[:120]}")
     pages = sorted((data.get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
     found = []
     for page in pages:
@@ -124,16 +137,98 @@ def search_commons(query: str, *, limit: int = 8) -> list[dict]:
         licence = _plain((meta.get("LicenseShortName") or {}).get("value", ""))
         if not licence_ok(licence):
             continue
-        if info.get("mime") not in {"image/jpeg", "image/png", "image/webp"}:
+        mime = info.get("mime")
+        if mime not in COMMONS_MIMES:
             continue
-        if min(info.get("width") or 0, info.get("height") or 0) < 400:
-            continue
+        if mime != "image/svg+xml" and min(info.get("width") or 0, info.get("height") or 0) < 400:
+            continue  # a vector drawing has no real size; any thumbnail of it is sharp
         artist = _plain((meta.get("Artist") or {}).get("value", "")) or "Unknown author"
         found.append({
             "title": page.get("title", "").removeprefix("File:"),
             "url": info.get("thumburl") or info.get("url"),
             "page": info.get("descriptionurl") or "",
             "credit": f"Image: {artist[:80]}, {licence}, via Wikimedia Commons",
+            "source": "wikimedia",
+        })
+        if len(found) >= limit:
+            break
+    return found
+
+
+OPENVERSE_API = "https://api.openverse.org/v1/images/"
+OPENVERSE_LICENCES = {"cc0": "CC0", "pdm": "Public domain", "by": "CC BY", "by-sa": "CC BY-SA"}
+
+
+def search_openverse(query: str, *, limit: int = 8) -> list[dict]:
+    """Openly licensed pictures from across the web (Flickr, museums, libraries, Wikimedia and
+    other collections) through Openverse. Only licences that allow commercial use and changes."""
+    params = {"q": query, "license": ",".join(OPENVERSE_LICENCES), "page_size": str(min(20, limit * 2)),
+              "mature": "false", "extension": "jpg,jpeg,png,webp"}
+    headers = {"User-Agent": _user_agent()}
+    if settings.openverse_token:
+        headers["Authorization"] = f"Bearer {settings.openverse_token}"
+    request = urllib.request.Request(f"{OPENVERSE_API}?{urllib.parse.urlencode(params)}", headers=headers)
+    with urllib.request.urlopen(request, timeout=settings.figure_image_timeout_seconds) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    found = []
+    for item in data.get("results") or []:
+        licence = OPENVERSE_LICENCES.get(str(item.get("license") or "").lower())
+        if not licence or not item.get("url"):
+            continue
+        if item.get("width") and item.get("height") and min(item["width"], item["height"]) < 400:
+            continue
+        version = str(item.get("license_version") or "").strip()
+        licence_text = f"{licence} {version}".strip() if licence.startswith("CC BY") else licence
+        creator = _plain(item.get("creator") or "") or "Unknown author"
+        provider = _plain(item.get("source") or item.get("provider") or "Openverse")
+        found.append({
+            "title": _plain(item.get("title") or "")[:120] or query,
+            "url": item["url"],
+            "page": item.get("foreign_landing_url") or "",
+            "credit": f"Image: {creator[:80]}, {licence_text}, via {provider.title()} (Openverse)",
+            "source": "openverse",
+        })
+        if len(found) >= limit:
+            break
+    return found
+
+
+BRAVE_IMAGES_API = "https://api.search.brave.com/res/v1/images/search"
+
+
+def web_images_enabled() -> bool:
+    return bool(settings.picture_web_search_enabled and settings.brave_search_api_key)
+
+
+def search_web_images(query: str, *, limit: int = 8) -> list[dict]:
+    """Pictures from anywhere on the web (Brave Image Search; BRAVE_SEARCH_API_KEY). Their licence
+    is not known, so the credit names the website they come from."""
+    if not web_images_enabled():
+        return []
+    params = {"q": query, "count": str(min(50, limit * 3)), "safesearch": "strict", "spellcheck": "1"}
+    request = urllib.request.Request(f"{BRAVE_IMAGES_API}?{urllib.parse.urlencode(params)}", headers={
+        "Accept": "application/json", "X-Subscription-Token": settings.brave_search_api_key})
+    try:
+        with urllib.request.urlopen(request, timeout=settings.figure_image_timeout_seconds) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise SearchUnavailable(f"Brave image search HTTP {exc.code}") from exc
+    found = []
+    for item in data.get("results") or []:
+        props = item.get("properties") or {}
+        url = props.get("url") or (item.get("thumbnail") or {}).get("src")
+        if not url:
+            continue
+        if props.get("width") and props.get("height") and min(props["width"], props["height"]) < 400:
+            continue
+        site = item.get("source") or (item.get("meta_url") or {}).get("hostname") or "the web"
+        found.append({
+            "title": _plain(item.get("title") or "")[:120] or query,
+            "url": url,
+            "fallback_url": (item.get("thumbnail") or {}).get("src") or "",
+            "page": item.get("url") or "",
+            "credit": f"Image: {site}",
+            "source": "web",
         })
         if len(found) >= limit:
             break

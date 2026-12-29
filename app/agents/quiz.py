@@ -123,7 +123,7 @@ def generate_questions(
            if isinstance(item, dict) and (item.get("type") or "choice") in allowed]
     questions = clean_questions(raw)
     if not questions:
-        raise QuizError("The AI did not return usable questions. Please try again.")
+        raise QuizError("No usable questions came back. Please try again.")
     title = _text(answer.get("title"), 200) or f"Quiz: {topic or 'the material'}"
     return title, questions[:count], model
 

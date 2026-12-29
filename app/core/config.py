@@ -88,6 +88,11 @@ class Settings(BaseSettings):
     figure_max_illustrations: int = 3  # per lesson
     figure_image_timeout_seconds: int = 20
     wikimedia_contact: str = ""  # email or URL Wikimedia can reach you at (falls back to RESEARCH_CONTACT_EMAIL)
+    openverse_token: str = ""  # optional Openverse API token for higher rate limits (works without one)
+    # Pictures from anywhere on the web for the picture explainer (Brave Image Search). Their licence is
+    # not known; they are used only when BRAVE_SEARCH_API_KEY is set and this is on.
+    picture_web_search_enabled: bool = True
+    brave_search_api_key: str = ""
     gemini_api_key: str | None = None
     gemini_image_model: str = "gemini-2.5-flash-image"
     gemini_image_timeout_seconds: int = 90
@@ -130,7 +135,17 @@ class Settings(BaseSettings):
     deep_research_provider: str = "auto"
     deep_research_gemini_model: str = ""  # empty = GEMINI_LOCATOR_MODEL
     deep_research_gemini_max_output_tokens: int = 32_000
-    deep_research_model: str = ""
+    deep_research_model: str = ""  # empty = ANTHROPIC_MODEL (plans, analyses and writes the report)
+    # Cheaper Claude model for the steps that do not write the report: searching, editing, quality
+    # checks and suggestions. Empty = the main model. If the account cannot use it, the main model is used.
+    deep_research_light_model: str = "claude-sonnet-5-6"
+    deep_research_research_pieces: int = 5  # research runs as this many short searches, not one long one
+    deep_research_piece_tokens: int = 5_000  # notes written per research piece (Claude)
+    deep_research_search_country: str = "IN"  # ranks local results first (two letters; empty = none)
+    deep_research_fix_loops: int = 1  # automatic fixes when a quality check fails (each redraft costs a full write)
+    # Safety stop: a run (a first report, or one change) stops once its AI calls have used this many
+    # tokens in total. Finished steps are kept, so "Try again" continues. 0 = no limit.
+    deep_research_max_tokens_per_run: int = 2_500_000
     deep_research_openai_model: str = ""  # empty = OPENAI_MODEL
     deep_research_openai_reasoning_effort: str = "medium"
     # OpenAI research runs as several small searches; these keep each request small enough for
@@ -143,8 +158,8 @@ class Settings(BaseSettings):
     deep_research_max_evidence_items: int = 45  # facts kept from one round of research
     deep_research_openai_max_wait_seconds: float = 65
     deep_research_timeout_seconds: int = 600
-    deep_research_max_searches: int = 25  # web searches for a first report
-    deep_research_change_searches: int = 8  # web searches for one "new evidence" change
+    deep_research_max_searches: int = 15  # web searches for a first report
+    deep_research_change_searches: int = 6  # web searches for one "new evidence" change
     deep_research_new_evidence_changes: int = 3  # per report (each repeats part of the research)
     deep_research_max_versions: int = 25
     # Students: Explain a picture and My videos are listed but switched off until enabled.

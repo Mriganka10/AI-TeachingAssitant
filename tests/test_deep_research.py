@@ -1,6 +1,7 @@
 """Deep Research: the framework's flow from questions to the final export, and its code checks."""
 
 import io
+import json
 import uuid
 
 import pytest
@@ -212,26 +213,144 @@ def test_evidence_must_come_from_a_page_the_search_returned() -> None:
     assert all(i["quote_verified"] for i in kept)
 
 
-def test_the_claude_loop_continues_after_pause_turn_and_collects_citations(monkeypatch) -> None:
+def test_claude_research_runs_in_short_pieces_then_writes_evidence_from_the_cited_notes(monkeypatch) -> None:
     replies = [
+        # piece 1 (context): paused after two searches, then the notes with a citation
         {"stop_reason": "pause_turn", "usage": {"input_tokens": 10, "output_tokens": 5,
                                                 "server_tool_use": {"web_search_requests": 2}},
          "content": [{"type": "web_search_tool_result", "content": [{"url": "https://rbi.org.in/a", "title": "RBI"}]},
                      {"type": "web_search_tool_result", "content": {"type": "web_search_tool_result_error", "error_code": "max_uses_exceeded"}}]},
-        {"stop_reason": "tool_use", "usage": {"input_tokens": 20, "output_tokens": 40},
-         "content": [{"type": "text", "text": "Deposits rose.", "citations": [{"url": "https://rbi.org.in/a", "cited_text": "Deposits rose 12%"}]},
-                     {"type": "tool_use", "name": "record_evidence", "input": {"evidence": [], "not_found": [], "conflicts": []}}]},
+        {"stop_reason": "end_turn", "usage": {"input_tokens": 20, "output_tokens": 40},
+         "content": [{"type": "text", "text": "Deposits rose.", "citations": [{"url": "https://rbi.org.in/a", "cited_text": "Deposits rose 12%"}]}]},
+        # piece 2 (competitors): nothing new
+        {"stop_reason": "end_turn", "usage": {"input_tokens": 5, "output_tokens": 5}, "content": [{"type": "text", "text": "Nothing more."}]},
+        # evidence step: forced tool call, no web search
+        {"stop_reason": "tool_use", "usage": {"input_tokens": 30, "output_tokens": 50},
+         "content": [{"type": "tool_use", "name": "record_evidence", "input": {"evidence": [], "not_found": [], "conflicts": []}}]},
     ]
     sent = []
     monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
-    monkeypatch.setattr(claude_api, "_post", lambda body: sent.append(body) or replies[len(sent) - 1])
+    monkeypatch.setattr(settings, "deep_research_light_model", "claude-light")
+    monkeypatch.setattr(settings, "deep_research_search_country", "IN")
+    monkeypatch.setattr(claude_api, "_post", lambda body: sent.append(json.loads(json.dumps(body))) or replies[len(sent) - 1])
     result = claude_api.run_stage(name="record_evidence", schema={"type": "object"}, system="s", task={}, web_search=True,
                                   max_searches=5)
     assert result.answer == {"evidence": [], "not_found": [], "conflicts": []}
     assert result.searches == 2 and "https://rbi.org.in/a" in result.pages
     assert result.cited["https://rbi.org.in/a"] == ["Deposits rose 12%"]
-    assert sent[0]["tools"][0] == {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}
+    assert len(sent) == 4 and {body["model"] for body in sent} == {"claude-light"}
+    assert sent[0]["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": 2,
+                                 "user_location": {"type": "approximate", "country": "IN"}}]
     assert sent[1]["messages"][-1]["role"] == "assistant"  # the paused turn was sent back as it was
+    assert len(sent[2]["messages"]) == 1  # each piece is a fresh, short conversation
+    final = sent[3]
+    assert final["tool_choice"] == {"type": "tool", "name": "record_evidence"}
+    assert all(tool.get("type") != "web_search_20250305" for tool in final["tools"])
+    second = json.loads(final["messages"][0]["content"])
+    assert second["pages_found"][0]["url"] == "https://rbi.org.in/a"
+    assert 'quote: "Deposits rose 12%"' in second["research_notes"]
+
+
+def test_a_cheaper_model_the_account_lacks_falls_back_to_the_main_model(monkeypatch) -> None:
+    sent = []
+
+    def post(body):
+        sent.append(body["model"])
+        if body["model"] == "claude-light":
+            raise claude_api.ModelUnavailable("not available")
+        return {"stop_reason": "tool_use", "content": [{"type": "tool_use", "name": "record_review", "input": {"answers": []}}]}
+
+    monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+    monkeypatch.setattr(settings, "anthropic_model", "claude-main")
+    monkeypatch.setattr(settings, "deep_research_model", "")
+    monkeypatch.setattr(settings, "deep_research_light_model", "claude-light")
+    monkeypatch.setattr(settings, "deep_research_provider", "anthropic")
+    monkeypatch.setattr(claude_api, "_post", post)
+    result = claude_api.run_stage(name="record_review", schema={}, system="", task={}, light=True)
+    assert sent == ["claude-light", "claude-main"] and result.model == "claude-main"
+
+
+def test_the_writer_uses_the_main_model_and_lists_sent_as_text_are_read(monkeypatch) -> None:
+    sent = []
+    monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+    monkeypatch.setattr(settings, "anthropic_model", "claude-main")
+    monkeypatch.setattr(settings, "deep_research_model", "")
+    monkeypatch.setattr(settings, "deep_research_provider", "anthropic")
+    monkeypatch.setattr(claude_api, "_post", lambda body: sent.append(body["model"]) or {
+        "stop_reason": "tool_use",
+        "content": [{"type": "tool_use", "name": "record_evidence", "input": {"evidence": '[{"claim": "x"}]'}}]})
+    result = claude_api.run_stage(name="record_evidence", schema={}, system="", task={})
+    assert sent == ["claude-main"] and result.answer["evidence"] == [{"claim": "x"}]
+
+
+def test_evidence_is_kept_when_its_address_differs_slightly_or_its_quote_was_cited() -> None:
+    pages = {"https://www.rbi.org.in/Scripts/FAQView.aspx?Id=59": {"title": "RBI FAQ"},
+             "https://economictimes.com/news/nri": {"title": "ET"}}
+    cited = {"https://www.rbi.org.in/Scripts/FAQView.aspx?Id=59": ["NRE accounts can be opened by NRIs and PIOs"]}
+    items = [
+        {"url": "http://rbi.org.in/Scripts/FAQView.aspx?Id=59#top", "source_text": "NRE accounts can be opened by NRIs and PIOs"},
+        {"url": "https://economictimes.com/news/nri/?utm_source=x", "source_text": "a figure"},
+        {"url": "https://wrong-address.com/page", "source_text": "NRE accounts can be opened by NRIs and PIOs"},
+        {"url": "https://economictimes.com/another-article", "source_text": "other"},
+        {"url": "https://invented.example/x", "source_text": "made up"},
+    ]
+    kept, dropped = checks.verify_evidence(items, pages=pages, cited=cited, files={})
+    assert [item["url"] for item in kept] == ["https://www.rbi.org.in/Scripts/FAQView.aspx?Id=59",
+                                              "https://economictimes.com/news/nri",
+                                              "https://www.rbi.org.in/Scripts/FAQView.aspx?Id=59"]
+    assert [item["quote_verified"] for item in kept] == [True, False, True]
+    # another article on the same site is not the page that was read, so it is not credited to it
+    assert [item["url"] for item in dropped] == ["https://economictimes.com/another-article", "https://invented.example/x"]
+
+
+def test_try_again_reuses_saved_steps_instead_of_searching_again(monkeypatch) -> None:
+    from app.agents.deep_research import pipeline
+
+    calls = []
+    project = {"inputs": {"problem_statement": "p", "expected_outcome": "o"}, "plan": {"outcomes": [], "project_type": "desk_research"}}
+    monkeypatch.setattr(pipeline, "research", lambda *a, **k: calls.append("research") or
+                        {"evidence": [{"id": "E1"}], "dropped": [], "not_found": [], "conflicts": []})
+    monkeypatch.setattr(pipeline, "analyse", lambda *a, **k: calls.append("analyse") or {"findings": []})
+    monkeypatch.setattr(pipeline, "make_appendix", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "write", lambda *a, **k: calls.append("write") or {"title": "draft"})
+
+    def edit_fails(*a, **k):
+        calls.append("edit")
+        raise pipeline.DeepResearchError("busy")
+
+    monkeypatch.setattr(pipeline, "edit", edit_fails)
+    with pytest.raises(pipeline.DeepResearchError):
+        pipeline.first_report(project, files={}, progress=lambda step: None)
+    assert calls == ["research", "analyse", "write", "edit"] and project["resume"]["draft"] == {"title": "draft"}
+
+    calls.clear()
+    monkeypatch.setattr(pipeline, "edit", lambda *a, **k: calls.append("edit") or {"title": "edited"})
+    monkeypatch.setattr(pipeline, "quality", lambda project, report, **k: (report, {"decision": "release_to_student_check"}))
+    result = pipeline.first_report(project, files={}, progress=lambda step: None)
+    assert calls == ["edit"] and result["report"] == {"title": "edited"} and "resume" not in project
+
+    # a corrected brief starts afresh
+    project["resume"] = {"key": "old", "research": {"evidence": []}}
+    calls.clear()
+    pipeline.first_report(project, files={}, progress=lambda step: None)
+    assert calls[0] == "research"
+
+
+def test_a_failed_evidence_check_keeps_the_search_for_the_retry(monkeypatch) -> None:
+    from app.agents.deep_research import pipeline
+    from app.agents.deep_research.claude_api import StageResult
+
+    searches = []
+    found = StageResult(answer={"evidence": [{"claim": "c", "url": "https://elsewhere.com", "source_text": "q"}]},
+                        model="m", pages={"https://rbi.org.in/a": {"title": "RBI"}})
+    monkeypatch.setattr(pipeline, "is_mock", lambda: False)
+    monkeypatch.setattr(pipeline, "_stage", lambda *a, **k: searches.append(1) or found)
+    project = {"inputs": {"problem_statement": "p", "expected_outcome": "o"}, "plan": {}}
+    resume: dict = {}
+    with pytest.raises(pipeline.DeepResearchError):
+        pipeline.research(project, focus="all", files={}, max_searches=5, keep_raw=resume)
+    assert resume["research_raw"]["items"][0]["url"] == "https://elsewhere.com"
+    assert project["research_check"]["dropped"] == {"page not among the search results": 1}
 
 
 def test_without_any_key_deep_research_says_so(monkeypatch) -> None:
@@ -313,3 +432,14 @@ def test_every_stage_is_told_who_the_work_is_for(monkeypatch) -> None:
     pipeline.plan(project)
     assert seen[0]["audience"] == "researcher"
     assert pipeline.brief_of(project)["audience"] == "researcher"
+
+
+def test_a_run_stops_at_the_spending_limit(monkeypatch) -> None:
+    from app.agents.deep_research.claude_api import StageResult
+
+    monkeypatch.setattr(settings, "deep_research_max_tokens_per_run", 1000)
+    project = {"usage_run": 900}
+    with pytest.raises(pipeline.DeepResearchError, match="spending limit"):
+        pipeline._usage(project, StageResult(answer={}, model="m", usage={"input_tokens": 150, "output_tokens": 0}))
+    monkeypatch.setattr(settings, "deep_research_max_tokens_per_run", 0)
+    pipeline._usage(project, StageResult(answer={}, model="m", usage={"input_tokens": 10**7, "output_tokens": 0}))

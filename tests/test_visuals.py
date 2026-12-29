@@ -139,7 +139,8 @@ def test_commons_search_keeps_only_open_licences(monkeypatch) -> None:
     ])}}}
     monkeypatch.setattr(images, "_get_json", lambda url: data)
     found = images.search_commons("human heart")
-    assert [f["title"] for f in found] == ["Heart 2.jpg", "Heart 3.jpg"]
+    # open licences only; SVG diagrams are kept (Commons sends them as PNG thumbnails)
+    assert [f["title"] for f in found] == ["Heart 2.jpg", "Heart 3.jpg", "Heart 6.jpg"]
     assert found[0]["credit"] == "Image: Jane Doe, CC BY-SA 4.0, via Wikimedia Commons"
 
 
