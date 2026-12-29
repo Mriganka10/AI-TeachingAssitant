@@ -26,7 +26,7 @@ def nav(page: str, role: str) -> list[str]:
     items = []
     for button in re.findall(r"<button[^>]*>.*?</button>", block, re.DOTALL):
         go = re.search(r'data-go="([^"]+)"', button)
-        label = re.sub(r"<[^>]+>|[^\w ]", "", button.split('class="nav-icon"')[-1]).strip()
+        label = re.sub(r"[^\w ]", "", re.sub(r"<[^>]+>", "", button)).strip()  # the button's visible text
         items.append(go.group(1) if go else f"disabled:{label}")
     return items
 

@@ -9,7 +9,7 @@ const COLLECTION_LABELS = {
   previous_notes: "Lecture notes",
   books: "Textbook or book chapter",
   case_studies: "Case study",
-  research_papers: "Research paper · used in reviews",
+  research_papers: "Research paper, used in reviews",
   manuscripts: "Manuscript for review",
 };
 // Research downloads are told apart by file name: review report, clean revision, tracked changes.
@@ -146,7 +146,7 @@ function formatDate(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? ""
-    : date.toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
+    : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); // 28 Dec 2026
 }
 
 function formatSize(bytes) {
@@ -439,7 +439,7 @@ function showWorkspace(user) {
     $("#user-avatar").textContent = titleName.charAt(0) || "S";
     $("#workspace-scope").textContent = "Private to you";
     $("#start-today").textContent = new Date()
-      .toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" }).toUpperCase();
+      .toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
     route();
     return;
   }
@@ -457,8 +457,7 @@ function showWorkspace(user) {
   $("#user-avatar").textContent = titleName.charAt(0) || "P";
   $("#welcome").textContent = generic ? `${greeting()}, Professor.` : `${greeting()}, Professor ${titleName}.`;
   $("#today-label").textContent = new Date()
-    .toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" })
-    .toUpperCase();
+    .toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   route();
 }
 
@@ -557,7 +556,7 @@ function lessonRow(job) {
     kind ? kind[0] : "",
     job.course && job.course !== "General" ? job.course : "",
     formatDate(job.started_at),
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(", ");
   const icon = kind ? kind[1] : (job.title || "L").charAt(0).toUpperCase();
   return `<button class="lesson-row" data-go="#/lesson/${escapeHtml(job.id)}">
     <span class="row-icon ${kind ? "review" : ""}">${escapeHtml(icon)}</span>
@@ -646,7 +645,7 @@ function documentRow(doc) {
   const used = [...LESSON_COLLECTIONS, ...REVIEW_COLLECTIONS, "manuscripts"].includes(doc.collection);
   const details = [formatSize(doc.size_bytes), doc.uploaded_at ? formatDate(doc.uploaded_at) : ""]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   return `<div class="doc-row ${used ? "" : "unused"}">
     <span class="row-icon">${escapeHtml(extension)}</span>
     <span><strong>${escapeHtml(doc.filename)}</strong><small>${escapeHtml(details)}</small></span>
@@ -1078,7 +1077,7 @@ async function findPictures() {
         <input type="radio" name="found-picture" value="${escapeHtml(picture.id)}" ${index === 0 ? "checked" : ""}>
         <img src="${escapeHtml(picture.preview_url)}" alt="${escapeHtml(picture.title)}" loading="lazy">
         <span class="find-title">${escapeHtml(picture.title.replace(/\.[a-z]+$/i, ""))}</span>
-        <small>${escapeHtml(picture.credit)}${picture.source_url ? ` · <a href="${escapeHtml(picture.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</small>
+        <small>${escapeHtml(picture.credit)}${picture.source_url ? `, <a href="${escapeHtml(picture.source_url)}" target="_blank" rel="noopener">source</a>` : ""}</small>
       </label>`).join("");
     state.foundPicture = pictures[0]?.id || "";
     message.textContent = `Pick the picture to explain (${pictures.length} found).`;
@@ -1180,11 +1179,11 @@ function renderPictureResult(job) {
   const source = result?.picture_source || (job.request || {}).picture_source;
   $("#picture-credit").classList.toggle("hidden", !credit);
   $("#picture-credit").innerHTML = credit
-    ? `${escapeHtml(credit)}${source ? ` · <a href="${escapeHtml(source)}" target="_blank" rel="noopener">source</a>` : ""}`
+    ? `${escapeHtml(credit)}${source ? `, <a href="${escapeHtml(source)}" target="_blank" rel="noopener">source</a>` : ""}`
     : "";
   $("#picture-parts").innerHTML = parts.map((part, index) => `<li data-part="${index}">
       <strong>${escapeHtml(part.name)}</strong>
-      <small>${escapeHtml((part.facts || []).join(" · "))}</small>
+      <small>${escapeHtml((part.facts || []).join(", "))}</small>
     </li>`).join("");
   $$("#picture-parts li").forEach((item) => {
     const target = $(`#picture-map .map-box[data-part="${item.dataset.part}"]`);
@@ -1200,7 +1199,7 @@ function pictureDownloads(job) {
   $("#downloads-students-title").textContent = "";
   const cards = video.map((artifact) => `<a class="download" href="/api/artifacts/${escapeHtml(artifact.id)}" download>
       <span class="file-badge mp4">MP4</span>
-      <span><strong>Explainer video</strong><small>${escapeHtml(["Narrated, with captions", formatSize(artifact.size_bytes)].filter(Boolean).join(" · "))}</small></span>
+      <span><strong>Explainer video</strong><small>${escapeHtml(["Narrated, with captions", formatSize(artifact.size_bytes)].filter(Boolean).join(", "))}</small></span>
       <span class="get">Download ↓</span>
     </a>`);
   if (working && !cards.length) {
@@ -1224,8 +1223,8 @@ function renderPicture(job, elapsedSeconds) {
     request.language && request.language !== "English" ? request.language : "",
     result?.subject_area || "",
     job.started_at ? formatDate(job.started_at) : "",
-  ].filter(Boolean).join(" · ");
-  $("#lesson-kicker").textContent = (PICTURE_STATUS[job.status] || STATUS[job.status]?.label || "Queued").toUpperCase();
+  ].filter(Boolean).join(", ");
+  $("#lesson-kicker").textContent = PICTURE_STATUS[job.status] || STATUS[job.status]?.label || "Queued";
   $("#raw-data").classList.add("hidden");
   $("#lesson-preview").classList.add("hidden");
   renderSteps(job, false, false);
@@ -1364,7 +1363,7 @@ function fileInfo(type) {
 
 function downloadCard(artifact) {
   const info = fileInfo(artifact.type) || { label: artifact.filename, note: "" };
-  const note = [info.note, formatSize(artifact.size_bytes)].filter(Boolean).join(" · ");
+  const note = [info.note, formatSize(artifact.size_bytes)].filter(Boolean).join(", ");
   return `<a class="download" href="/api/artifacts/${escapeHtml(artifact.id)}" download>
     <span class="file-badge ${escapeHtml(artifact.type)}">${escapeHtml(artifact.type.toUpperCase())}</span>
     <span><strong>${escapeHtml(info.label)}</strong><small>${escapeHtml(note)}</small></span>
@@ -1389,7 +1388,7 @@ function reviewDownloads(job) {
     return { artifact, info };
   }).sort((a, b) => a.info.order - b.info.order);
   for (const { artifact, info } of items) {
-    const note = [info.note, formatSize(artifact.size_bytes)].filter(Boolean).join(" · ");
+    const note = [info.note, formatSize(artifact.size_bytes)].filter(Boolean).join(", ");
     cards[info.group].push(`<a class="download" href="/api/artifacts/${escapeHtml(artifact.id)}" download>
       <span class="file-badge ${escapeHtml(artifact.type)}">${escapeHtml(artifact.type.toUpperCase())}</span>
       <span><strong>${escapeHtml(info.label)}</strong><small>${escapeHtml(note)}</small></span>
@@ -1506,11 +1505,11 @@ function evidencePanel(evidence) {
     const source = item
       ? `<blockquote>“${escapeHtml(item.quote)}”</blockquote>
          <small>${link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener">${escapeHtml(item.title)}</a>` : escapeHtml(item.title)}
-         ${item.year ? ` (${escapeHtml(item.year)})` : ""} · ${escapeHtml(item.database || "")}${item.retracted ? " · <b>retracted</b>" : ""}</small>`
+         ${item.year ? ` (${escapeHtml(item.year)})` : ""}, ${escapeHtml(item.database || "")}${item.retracted ? ", <b>retracted</b>" : ""}</small>`
       : "";
     return `<li>
       <div class="claim-head"><span class="ev-verdict ${escapeHtml(claim.verdict)}">${escapeHtml(EVIDENCE_VERDICTS[claim.verdict] || "")}</span>
-        <small>${escapeHtml(claim.location_label || "")}${claim.cited_in_paper ? "" : " · not cited in the paper"}</small></div>
+        <small>${escapeHtml(claim.location_label || "")}${claim.cited_in_paper ? "" : ", not cited in the paper"}</small></div>
       <p>${escapeHtml(claim.claim)}</p>
       ${claim.explanation ? `<small class="muted">${escapeHtml(claim.explanation)}</small>` : ""}
       ${source}
@@ -1580,7 +1579,7 @@ function lessonFigures(result, sections) {
       : "";
     return `<figure class="lesson-figure">
       <a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="${escapeHtml(figure.alt_text || figure.caption || "")}" loading="lazy"></a>
-      <figcaption><strong>Figure ${escapeHtml(figure.number)}</strong>${section.title ? ` · ${escapeHtml(section.title)}` : ""}
+      <figcaption><strong>Figure ${escapeHtml(figure.number)}</strong>${section.title ? `, ${escapeHtml(section.title)}` : ""}
         ${figure.caption ? `<span>${escapeHtml(figure.caption)}</span>` : ""}${credit}</figcaption>
     </figure>`;
   }).join("");
@@ -1596,8 +1595,8 @@ function renderReview(job, elapsedSeconds) {
     request.target_venue || "",
     request.discipline || "",
     job.started_at ? formatDate(job.started_at) : "",
-  ].filter(Boolean).join(" · ");
-  $("#lesson-kicker").textContent = (STATUS[job.status]?.label || "Queued").toUpperCase();
+  ].filter(Boolean).join(", ");
+  $("#lesson-kicker").textContent = STATUS[job.status]?.label || "Queued";
   $("#raw-data-title").textContent = "Advanced: review data (JSON)";
   renderSteps(job, false, false);
   renderDownloads(job, false);
@@ -1665,8 +1664,8 @@ function renderLesson(job, elapsedSeconds) {
     request.duration_minutes ? `${request.duration_minutes} minutes` : "",
     level,
     job.started_at ? formatDate(job.started_at) : "",
-  ].filter(Boolean).join(" · ");
-  $("#lesson-kicker").textContent = (STATUS[job.status]?.label || "Lesson").toUpperCase();
+  ].filter(Boolean).join(", ");
+  $("#lesson-kicker").textContent = STATUS[job.status]?.label || "Lesson";
 
   renderSteps(job, videoRequested, hasVideo);
   renderDownloads(job, videoRequested);
@@ -1883,8 +1882,8 @@ function renderEquation(job, elapsedSeconds) {
     result?.subject || "", result?.kind || "",
     request.language && request.language !== "English" ? request.language : "",
     job.started_at ? formatDate(job.started_at) : "",
-  ].filter(Boolean).join(" · ");
-  $("#lesson-kicker").textContent = job.status === "completed" ? "EXPLAINED" : "WORKING";
+  ].filter(Boolean).join(", ");
+  $("#lesson-kicker").textContent = job.status === "completed" ? "Explained" : "Working";
   $("#raw-data").classList.add("hidden");
   $("#downloads").classList.add("hidden");
   renderSteps(job, false, false);
@@ -1949,7 +1948,7 @@ function renderEquation(job, elapsedSeconds) {
       <h3>Still stuck? Ask about this solution</h3>
       <div id="maths-replies">${followups.filter((item) => item.step === null || item.step === undefined).map(followUpHtml).join("")}</div>
       <form id="maths-ask-form" class="inline-form">
-        <input id="maths-ask-input" maxlength="600" placeholder="e.g. Why do we divide both sides by 2? · Can I solve it another way?">
+        <input id="maths-ask-input" maxlength="600" placeholder="e.g. Why do we divide both sides by 2?, Can I solve it another way?">
         <button class="primary-button inline" type="submit">Ask</button>
       </form></div>` : ""}
     <div class="preview-grid">
@@ -2055,7 +2054,7 @@ function syncGradeFiles() {
   const students = new Set(files.map((file) => file.name.replace(/\.[^.]+$/, "")
     .replace(/[_\-.]+/g, " ").replace(/\s+(page|pg|p)\s*\d+$/i, "").trim().toLowerCase()));
   if ($('input[name="grade-upload"]:checked')?.value === "scan") {
-    $("#grade-file-list").innerHTML = files.map((file) => `<li>${escapeHtml(file.name)} · ${formatSize(file.size)}</li>`).join("");
+    $("#grade-file-list").innerHTML = files.map((file) => `<li>${escapeHtml(file.name)}, ${formatSize(file.size)}</li>`).join("");
     return;
   }
   $("#grade-file-list").innerHTML = files.length
@@ -2092,7 +2091,7 @@ function readPaper(listId) {
 function syncPaperTotal(listId) {
   const paper = readPaper(listId);
   const total = paper.reduce((sum, item) => sum + (item.marks || 0), 0);
-  $(`#${listId}-total`).textContent = `${paper.length} question${paper.length === 1 ? "" : "s"} · ${total} marks in all`;
+  $(`#${listId}-total`).textContent = `${paper.length} question${paper.length === 1 ? "" : "s"}, ${total} marks in all`;
 }
 
 function ensurePaper(listId) {
@@ -2255,8 +2254,8 @@ function renderGrading(job, elapsedSeconds) {
     (request.paper || []).length > 1 ? `${request.paper.length} questions` : "",
     `out of ${request.max_marks || result?.max_marks || ""} marks`,
     job.started_at ? formatDate(job.started_at) : "",
-  ].filter(Boolean).join(" · ");
-  $("#lesson-kicker").textContent = (STATUS[job.status]?.label || "Queued").toUpperCase();
+  ].filter(Boolean).join(", ");
+  $("#lesson-kicker").textContent = STATUS[job.status]?.label || "Queued";
   $("#raw-data").classList.add("hidden");
   renderSteps(job, false, false);
 
@@ -2264,7 +2263,7 @@ function renderGrading(job, elapsedSeconds) {
     const label = artifact.type === "csv" ? ["Marks sheet", "CSV for Excel or Google Sheets"] : ["Feedback sheets", "Word, one page per student"];
     return `<a class="download" href="/api/artifacts/${escapeHtml(artifact.id)}" download>
       <span class="file-badge ${escapeHtml(artifact.type)}">${escapeHtml(artifact.type.toUpperCase())}</span>
-      <span><strong>${label[0]}</strong><small>${escapeHtml([label[1], formatSize(artifact.size_bytes)].filter(Boolean).join(" · "))}</small></span>
+      <span><strong>${label[0]}</strong><small>${escapeHtml([label[1], formatSize(artifact.size_bytes)].filter(Boolean).join(", "))}</small></span>
       <span class="get">Download ↓</span></a>`;
   });
   $("#downloads-teacher-title").textContent = "Files";
@@ -2314,7 +2313,7 @@ function renderGrading(job, elapsedSeconds) {
     <div class="panel"><h3>Students</h3><div class="grade-rows">${rows}</div></div>
     ${(result.schemes || []).length > 1 ? `<details class="panel scheme"><summary><h3>Marking schemes used</h3></summary>${(result.paper || []).map((item, index) => {
       const each = result.schemes[index] || {};
-      return `<h4>Q${escapeHtml(item.number)} · ${item.marks} marks</h4>${each.teacher_rubric ? `<p>${escapeHtml(each.teacher_rubric)}</p>`
+      return `<h4>Q${escapeHtml(item.number)}, ${item.marks} marks</h4>${each.teacher_rubric ? `<p>${escapeHtml(each.teacher_rubric)}</p>`
         : `<ul class="criteria">${(each.criteria || []).map((c) => `<li><span>${escapeHtml(c.criterion)}</span><b>${formatMarks(c.max_marks)}</b><small>${escapeHtml(c.what_earns_marks || "")}</small></li>`).join("")}</ul>`}`;
     }).join("")}</details>`
     : `<details class="panel scheme"><summary><h3>Marking scheme used</h3></summary>${schemeText}</details>`}`;
@@ -2333,7 +2332,7 @@ function classReportHtml(report, result) {
       <span class="bar"><i style="width:${q.percent}%"></i></span><b>${q.percent}%</b>
       ${weakest && weakest.percent < 60 ? `<small>Weakest part: ${escapeHtml(weakest.criterion)} (${weakest.percent}%)</small>` : ""}</li>`;
   }).join("")}</ul></div>` : "";
-  const mistakes = (report.common_mistakes || []).map((item) => `<li><strong>${item.question ? `Q${escapeHtml(item.question)} · ` : ""}${escapeHtml(item.mistake)}</strong>
+  const mistakes = (report.common_mistakes || []).map((item) => `<li><strong>${item.question ? `Q${escapeHtml(item.question)}, ` : ""}${escapeHtml(item.mistake)}</strong>
       <small>about ${item.students} student${item.students === 1 ? "" : "s"}</small>${item.reteach_tip ? `<span>Re-teach: ${escapeHtml(item.reteach_tip)}</span>` : ""}</li>`).join("");
   const list = (title, values) => (values || []).length ? `<div class="report-block"><h4>${title}</h4><ul class="plain-list">${values.map((value) => `<li>${escapeHtml(value)}</li>`).join("")}</ul></div>` : "";
   return `<div class="panel class-report"><div class="panel-head"><h3>Class report</h3><span class="score">What to re-teach</span></div>
@@ -2371,7 +2370,7 @@ async function refreshClasses() {
       <button class="class-card ${item.is_archived ? "archived" : ""}" data-go="#/class/${escapeHtml(item.id)}">
         <span class="overline">${escapeHtml(item.subject || "CLASS")}</span>
         <strong>${escapeHtml(item.name)}</strong>
-        <small>${item.members} student${item.members === 1 ? "" : "s"}${item.join_code ? ` · code ${escapeHtml(item.join_code)}` : ""}${item.is_archived ? " · archived" : ""}</small>
+        <small>${item.members} student${item.members === 1 ? "" : "s"}${item.join_code ? `, code ${escapeHtml(item.join_code)}` : ""}${item.is_archived ? ", archived" : ""}</small>
         ${isStudent() ? `<small>${escapeHtml(item.teacher)}</small>` : ""}
       </button>`).join("")
       : `<div class="empty panel"><strong>No classes yet</strong><span>${isStudent()
@@ -2425,7 +2424,7 @@ async function openJoin(token) {
   try {
     const info = await api(`/api/classes/lookup/${encodeURIComponent(token)}`);
     $("#join-title").textContent = info.name;
-    $("#join-meta").textContent = [info.subject, `Teacher: ${info.teacher}`].filter(Boolean).join(" · ");
+    $("#join-meta").textContent = [info.subject, `Teacher: ${info.teacher}`].filter(Boolean).join(", ");
     if (info.already_member) {
       takePendingJoin(true);
       setNotice("#join-confirm-message", "You are already in this class.");
@@ -2484,7 +2483,7 @@ function quizShareBody(quiz, staff) {
     : quiz.status === "open" && !quiz.my_score
       ? `<a class="primary-button inline" href="${escapeHtml(quiz.play_url)}" target="_blank" rel="noopener">Take the quiz →</a>`
       : "";
-  return `<div class="quiz-share"><span class="pill ${status[1]}">${status[0]}</span><small>${quiz.question_count} questions · code ${escapeHtml(quiz.code)}</small>${score}${action}</div>`;
+  return `<div class="quiz-share"><span class="pill ${status[1]}">${status[0]}</span><small>${quiz.question_count} questions, code ${escapeHtml(quiz.code)}</small>${score}${action}</div>`;
 }
 
 function renderShares(shares, staff) {
@@ -2500,7 +2499,7 @@ function renderShares(shares, staff) {
     return `<article class="share-item">
       <span class="row-icon review">${icon}</span>
       <div class="share-main">
-        <div class="share-top"><span><small>${label} · ${formatDate(share.created_at)}</small>
+        <div class="share-top"><span><small>${label}, ${formatDate(share.created_at)}</small>
           ${open ? `<a href="${escapeHtml(open)}"><strong>${escapeHtml(share.title)}</strong></a>` : `<strong>${escapeHtml(share.title)}</strong>`}</span>
           ${staff ? `<button class="text-button danger" type="button" data-unshare="${escapeHtml(share.id)}">Remove</button>` : ""}</div>
         ${share.note ? `<p class="share-note">${escapeHtml(share.note)}</p>` : ""}
@@ -2518,7 +2517,7 @@ function renderClassAssignments(classroom, staff) {
   return items.map((item) => {
     let pill;
     if (staff) {
-      pill = [`${item.submissions} submitted${item.graded ? ` · ${item.graded} marked` : ""}`, item.grades_released ? "ready" : "working"];
+      pill = [`${item.submissions} submitted${item.graded ? `, ${item.graded} marked` : ""}`, item.grades_released ? "ready" : "working"];
     } else if (item.grade) {
       pill = [`${formatMarks(item.grade.marks)} / ${item.max_marks}`, "ready"];
     } else {
@@ -2526,7 +2525,7 @@ function renderClassAssignments(classroom, staff) {
     }
     return `<button class="lesson-row" data-go="#/assignment/${escapeHtml(item.id)}">
       <span class="row-icon">✎</span>
-      <span><strong>${escapeHtml(item.title)}</strong><small>${item.max_marks} marks · ${formatDate(item.created_at)}</small></span>
+      <span><strong>${escapeHtml(item.title)}</strong><small>${item.max_marks} marks, ${formatDate(item.created_at)}</small></span>
       <span class="pill ${pill[1]}">${escapeHtml(pill[0])}</span><span class="chev">›</span></button>`;
   }).join("");
 }
@@ -2551,11 +2550,11 @@ async function openClass(classId) {
     state.classroom = classroom;
     const staff = !isStudent();
     $("#class-title").textContent = classroom.name;
-    $("#class-kicker").textContent = classroom.is_archived ? "ARCHIVED CLASS" : (classroom.subject || "CLASS").toUpperCase();
+    $("#class-kicker").textContent = classroom.is_archived ? "Archived class" : (classroom.subject || "Class");
     $("#class-meta").textContent = [
       `${classroom.members} student${classroom.members === 1 ? "" : "s"}`,
       staff ? "" : `Teacher: ${classroom.teacher}`,
-    ].filter(Boolean).join(" · ");
+    ].filter(Boolean).join(", ");
     $("#class-shares").innerHTML = renderShares(classroom.shares || [], staff);
     $("#class-assignments").innerHTML = renderClassAssignments(classroom, staff);
     if (!staff) return;
@@ -2568,7 +2567,7 @@ async function openClass(classId) {
     $("#class-members").innerHTML = classroom.member_list.length
       ? classroom.member_list.map((member) => `<div class="member">
           <span class="user-avatar small">${escapeHtml((member.name || member.email).charAt(0).toUpperCase())}</span>
-          <span><strong>${escapeHtml(member.name || member.email)}</strong><small>${escapeHtml(member.email)} · joined ${formatDate(member.joined_at)}</small></span>
+          <span><strong>${escapeHtml(member.name || member.email)}</strong><small>${escapeHtml(member.email)}, joined ${formatDate(member.joined_at)}</small></span>
           <button class="text-button danger" type="button" data-remove-member="${escapeHtml(member.id)}">Remove</button></div>`).join("")
       : '<div class="empty"><span>No students yet. Share the link or show the QR code.</span></div>';
     if (localStorage.getItem("language")) $("#as-language").value = localStorage.getItem("language");
@@ -2698,7 +2697,7 @@ function studentPages(grade, submission) {
     const isImage = /\.(png|jpe?g|webp)$/i.test(file.name);
     const chips = onPage(position + 1).map((q) => {
       const share = q.max_marks ? q.marks / q.max_marks : 0;
-      return `<span class="page-chip ${share >= 0.75 ? "good" : share >= 0.4 ? "mid" : "low"}">Q${escapeHtml(q.number)} · ${formatMarks(q.marks)}/${formatMarks(q.max_marks)}</span>`;
+      return `<span class="page-chip ${share >= 0.75 ? "good" : share >= 0.4 ? "mid" : "low"}">Q${escapeHtml(q.number)}, ${formatMarks(q.marks)}/${formatMarks(q.max_marks)}</span>`;
     }).join("");
     return `<figure class="student-page">${chips ? `<div class="page-chips">${chips}</div>` : ""}
       ${isImage ? `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" loading="lazy" alt="Your page ${position + 1}"></a>`
@@ -2738,7 +2737,7 @@ async function openAssignment(assignmentId) {
 }
 
 function renderStudentAssignment(item) {
-  $("#assignment-meta").textContent = `${item.max_marks} marks · ${item.accepting ? "accepting answers" : "closed"}`;
+  $("#assignment-meta").textContent = `${item.max_marks} marks, ${item.accepting ? "accepting answers" : "closed"}`;
   $("#assignment-grade").innerHTML = studentGradeCard(item.grade, item.max_marks, item.my_submission);
   const mine = item.my_submission;
   $("#submission-text").value = mine?.text || "";
@@ -2774,8 +2773,8 @@ $("#submission-form").onsubmit = async (event) => {
 
 function renderStaffAssignment(item) {
   const marked = item.submissions.filter((submission) => submission.grade).length;
-  $("#assignment-meta").textContent = `${item.class_name} · ${item.max_marks} marks · ${item.language}`;
-  $("#assignment-count").textContent = `${item.submissions.length} of ${item.members} submitted · ${marked} marked`;
+  $("#assignment-meta").textContent = `${item.class_name}, ${item.max_marks} marks, ${item.language}`;
+  $("#assignment-count").textContent = `${item.submissions.length} of ${item.members} submitted, ${marked} marked`;
   const running = item.latest_grading_job && !TERMINAL.includes(item.latest_grading_job.status);
   $("#assignment-actions").innerHTML = `
     <button class="secondary-button" type="button" data-assignment="accepting">${item.accepting ? "Stop accepting answers" : "Accept answers again"}</button>
@@ -2784,14 +2783,14 @@ function renderStaffAssignment(item) {
   $("#assignment-missing").textContent = item.not_submitted.length ? `Not submitted yet: ${item.not_submitted.join(", ")}` : "";
   $("#submission-table").innerHTML = item.submissions.length ? item.submissions.map((submission) => {
     const grade = submission.grade;
-    const files = submission.files.map((file) => `<a href="/api/submissions/${escapeHtml(submission.id)}/files/${file.index}" target="_blank" rel="noopener">${escapeHtml(file.name)}</a>`).join(" · ");
+    const files = submission.files.map((file) => `<a href="/api/submissions/${escapeHtml(submission.id)}/files/${file.index}" target="_blank" rel="noopener">${escapeHtml(file.name)}</a>`).join(", ");
     return `<details class="grade-row ${grade?.needs_review ? "flagged" : ""}">
       <summary><strong>${escapeHtml(submission.name || submission.email)}</strong>
         <span class="marks">${grade ? `${formatMarks(grade.marks)} / ${item.max_marks}` : "Not marked"}</span>
         <span class="bar"><i style="width:${grade ? Math.max(0, Math.min(100, grade.percent || 0)) : 0}%"></i></span>
         ${grade?.teacher_edited ? '<span class="pill ready">Your marks</span>' : grade?.needs_review ? '<span class="pill working">Check</span>' : "<span></span>"}
       </summary>
-      <p class="field-hint">${escapeHtml(submission.email)} · submitted ${formatTime(submission.submitted_at)}${files ? ` · ${files}` : ""}</p>
+      <p class="field-hint">${escapeHtml(submission.email)}, submitted ${formatTime(submission.submitted_at)}${files ? `, ${files}` : ""}</p>
       ${submission.text ? `<div class="answer-text">${escapeHtml(submission.text)}</div>` : ""}
       ${grade?.review_reason && !grade.teacher_edited ? `<p class="notice warning">${escapeHtml(grade.review_reason)}</p>` : ""}
       ${grade ? gradeDetails(grade) : ""}
@@ -2859,7 +2858,7 @@ function syncQuizSource() {
 $$('input[name="quiz-source"]').forEach((input) => input.addEventListener("change", syncQuizSource));
 function syncQuizMaterial() {
   const file = $("#quiz-material").files[0];
-  $("#quiz-material-label").textContent = file ? `${file.name} · ${formatSize(file.size)}` : "Photograph a textbook page, or choose a PDF or Word file";
+  $("#quiz-material-label").textContent = file ? `${file.name}, ${formatSize(file.size)}` : "Photograph a textbook page, or choose a PDF or Word file";
   if (file) $("#quiz-document").value = "";
 }
 wireDropZone($("#quiz-material-zone"), $("#quiz-material"), syncQuizMaterial);
@@ -2891,7 +2890,7 @@ async function refreshQuizzes() {
       const status = QUIZ_STATUS[quiz.status] || ["", ""];
       return `<button class="lesson-row" data-go="#/quiz/${escapeHtml(quiz.id)}">
         <span class="row-icon review">${quiz.mode === "live" ? "▶" : "▦"}</span>
-        <span><strong>${escapeHtml(quiz.title)}</strong><small>${quiz.question_count} questions · ${quiz.response_count} answers · code ${escapeHtml(quiz.code)} · ${formatDate(quiz.created_at)}</small></span>
+        <span><strong>${escapeHtml(quiz.title)}</strong><small>${quiz.question_count} questions, ${quiz.response_count} answers, code ${escapeHtml(quiz.code)}, ${formatDate(quiz.created_at)}</small></span>
         <span class="pill ${status[1]}">${status[0]}</span><span class="chev">›</span></button>`;
     }).join("") : '<div class="empty"><span>Your quizzes will appear here.</span></div>';
   } catch (error) {
@@ -3131,7 +3130,7 @@ function renderQuizStats(quiz) {
     if (stat.type === "number") {
       const wrong = (stat.common_wrong_values || []).map(([value, count]) => `${escapeHtml(value)} (${count})`).join(", ");
       return `<li class="${tone}">${head}
-        <p class="number-stat"><span class="right-answer">Answer: ${escapeHtml(stat.correct_text)}</span> · ${stat.correct} of ${stat.answered} right</p>
+        <p class="number-stat"><span class="right-answer">Answer: ${escapeHtml(stat.correct_text)}</span>, ${stat.correct} of ${stat.answered} right</p>
         ${wrong && percent !== null && percent < 75 ? `<small>Common wrong answers: ${wrong}. Worth going over.</small>` : ""}</li>`;
     }
     return `<li class="${tone}">${head}
@@ -3152,10 +3151,10 @@ function renderQuiz(quiz) {
   state.quiz = quiz;
   const status = QUIZ_STATUS[quiz.status] || ["", ""];
   $("#quiz-heading").textContent = quiz.title;
-  $("#quiz-kicker").textContent = `QUIZ · ${status[0].toUpperCase()}`;
+  $("#quiz-kicker").textContent = `Quiz, ${status[0].toLowerCase()}`;
   $("#quiz-meta").textContent = [
     `${quiz.questions.length} questions`, quiz.language !== "English" ? quiz.language : "", `code ${quiz.code}`, formatDate(quiz.created_at),
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(", ");
   const seconds = [10, 20, 30, 45, 60, 90].map((value) => `<option value="${value}" ${value === (quiz.seconds_per_question || 20) ? "selected" : ""}>${value} s a question</option>`).join("");
   const live = quiz.mode === "live";
   const actions = {
@@ -3311,7 +3310,7 @@ function hostTiles(question, reveal) {
   if (question.type === "number") {
     return reveal
       ? `<div class="host-number"><span>Answer</span><strong>${reveal.correct_html || escapeHtml(reveal.correct_text)}</strong>
-          <small>${reveal.right} right · ${reveal.wrong} wrong</small></div>`
+          <small>${reveal.right} right, ${reveal.wrong} wrong</small></div>`
       : `<div class="host-number waiting"><span>Type the answer on your phone${question.unit ? ` (in ${escapeHtml(question.unit)})` : ""}</span></div>`;
   }
   const most = reveal ? Math.max(1, ...reveal.counts) : 1;
@@ -3624,7 +3623,7 @@ async function refreshAdmin() {
     const held = await api("/api/deep-research/admin/held").catch(() => []);
     $("#admin-held").innerHTML = held.length
       ? held.map((item) => `<div class="mini-row"><div><strong>${escapeHtml(item.title || "Report")}</strong>
-          <small>${escapeHtml(item.owner)} · ${formatDate(item.started_at)}</small>
+          <small>${escapeHtml(item.owner)}, ${formatDate(item.started_at)}</small>
           <ul>${item.failing.map((f) => `<li><b>${escapeHtml(f.id)}</b> ${escapeHtml(f.question || "")}${f.problem ? `: ${escapeHtml(f.problem)}` : ""}</li>`).join("")}</ul></div>
           <button class="secondary-button" type="button" data-release="${escapeHtml(item.id)}">Release to the student</button></div>`).join("")
       : '<p class="empty">No reports are waiting.</p>';
@@ -3652,7 +3651,7 @@ async function refreshModels() {
     $("#model-list").innerHTML = list.length ? list.map((model) => `
       <div class="doc-row">
         <div><strong>${escapeHtml(model.title)}</strong>
-          <small>${escapeHtml(model.format.toUpperCase())} · ${formatSize(model.size_bytes)}${model.source === "photo" ? " · from a photo" : ""}</small></div>
+          <small>${escapeHtml(model.format.toUpperCase())}, ${formatSize(model.size_bytes)}${model.source === "photo" ? ", from a photo" : ""}</small></div>
         <div class="row-actions">
           <button class="secondary-button" type="button" data-open-model="${escapeHtml(model.id)}">Open</button>
           <button class="text-button" type="button" data-delete-model="${escapeHtml(model.id)}">Delete</button>
@@ -3872,7 +3871,7 @@ async function loadQuickThreads() {
     $("#quick-threads").innerHTML = threads.length
       ? threads.map((thread) => `<div class="quick-thread ${quick.thread?.id === thread.id ? "active" : ""}">
           <a href="#/quick/${escapeHtml(thread.id)}"><strong>${escapeHtml(thread.title)}</strong>
-            <small>${thread.questions} question${thread.questions === 1 ? "" : "s"} · ${formatDate(thread.updated_at || thread.started_at)}</small></a>
+            <small>${thread.questions} question${thread.questions === 1 ? "" : "s"}, ${formatDate(thread.updated_at || thread.started_at)}</small></a>
           <button class="text-button danger" type="button" data-quick-delete="${escapeHtml(thread.id)}" aria-label="Delete this conversation">×</button>
         </div>`).join("")
       : '<p class="empty">Your questions will appear here.</p>';
@@ -4069,7 +4068,7 @@ async function refreshStart() {
     : '<p class="empty">Start a Deep Search to get a full research report.</p>';
   $("#start-quick").innerHTML = threads.length
     ? threads.slice(0, 4).map((t) => `<a class="mini-row" href="#/quick/${escapeHtml(t.id)}"><strong>${escapeHtml(t.title)}</strong>
-        <small>${t.questions} question${t.questions === 1 ? "" : "s"} · ${formatDate(t.updated_at || t.started_at)}</small></a>`).join("")
+        <small>${t.questions} question${t.questions === 1 ? "" : "s"}, ${formatDate(t.updated_at || t.started_at)}</small></a>`).join("")
     : '<p class="empty">Ask a Quick Search for a direct answer.</p>';
 }
 
@@ -4082,7 +4081,7 @@ async function refreshKnowledge() {
     const files = await api("/api/documents");
     $("#knowledge-list").innerHTML = files.length
       ? files.map((file) => `<div class="mini-row file-row"><div><strong>${escapeHtml(file.filename)}</strong>
-          <small>${Math.max(1, Math.round((file.size_bytes || 0) / 1024))} KB · ${formatDate(file.uploaded_at)}</small></div>
+          <small>${Math.max(1, Math.round((file.size_bytes || 0) / 1024))} KB, ${formatDate(file.uploaded_at)}</small></div>
           <button class="text-button danger" type="button" data-delete-file="${escapeHtml(file.id)}">Delete</button></div>`).join("")
       : '<p class="empty">No files yet. Upload notes, readings or data to use in your research.</p>';
   } catch (error) {
@@ -4156,7 +4155,7 @@ const deep = { project: null, selection: "" };
 
 function deepRow(item) {
   return `<a class="mini-row" href="#/deep/${escapeHtml(item.id)}"><strong>${escapeHtml(item.title || "Research project")}</strong>
-    <small>${escapeHtml(DEEP_STAGES[item.stage] || item.stage || "")}${item.version ? ` · version ${item.version}` : ""} · ${formatDate(item.started_at)}</small></a>`;
+    <small>${escapeHtml(DEEP_STAGES[item.stage] || item.stage || "")}${item.version ? `, version ${item.version}` : ""}, ${formatDate(item.started_at)}</small></a>`;
 }
 
 async function refreshDeep(id) {
@@ -4324,7 +4323,7 @@ function deepReport(p) {
   const sources = (p.evidence_log || []).map((item) => `<li id="src-${escapeHtml(item.id)}"><b>${escapeHtml(item.id)}</b>
     <span class="grade grade-${escapeHtml(item.grade || "C")}">${escapeHtml(item.grade || "")}</span>
     ${item.url && !item.url.startsWith("file:") ? `<a href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || item.url)}</a>` : escapeHtml(item.title || item.publisher || "Your file")}
-    <small>${escapeHtml(item.publisher || "")}${item.date ? `, ${escapeHtml(item.date)}` : ""}${item.quote_verified === false && item.source === "web" ? " · quote not matched to the page" : ""}</small>
+    <small>${escapeHtml(item.publisher || "")}${item.date ? `, ${escapeHtml(item.date)}` : ""}${item.quote_verified === false && item.source === "web" ? ", quote not matched to the page" : ""}</small>
     <div class="src-claim">${escapeHtml(item.claim || "")}</div></li>`).join("");
   return `<article class="deep-report" id="deep-report">
     <h1>${escapeHtml(r.title || "Research report")}</h1>
@@ -4429,7 +4428,7 @@ function deepPending(p) {
     const changes = c.plan?.changes || [];
     return `<div class="panel deep-pending"><h3>Confirm this change</h3>${head}<p>${escapeHtml(c.message || "")}</p>
       <ul>${changes.map((x) => `<li><b>${escapeHtml(CHANGE_TYPES[x.type] || x.type)}</b>: ${escapeHtml(x.instruction || "")}
-        <small>Parts ${escapeHtml((x.parts || []).join(", "))}${x.may_change_recommendation ? " · may change the main recommendation" : ""}</small></li>`).join("")}</ul>
+        <small>Parts ${escapeHtml((x.parts || []).join(", "))}${x.may_change_recommendation ? ", may change the main recommendation" : ""}</small></li>`).join("")}</ul>
       <div class="deep-actions"><button class="primary-button inline" type="button" data-deep="confirm-change">Confirm</button>
       <button class="text-button" type="button" data-deep="cancel">Cancel</button></div></div>`;
   }
@@ -4437,7 +4436,7 @@ function deepPending(p) {
     const stop = c.review?.decision === "stop";
     const failing = (c.review?.failing || []).join(", ");
     return `<div class="panel deep-pending"><h3>Before and after</h3>${head}
-      ${(c.notes || []).length ? `<p class="field-hint">${c.notes.map(escapeHtml).join(" · ")}</p>` : ""}
+      ${(c.notes || []).length ? `<p class="field-hint">${c.notes.map(escapeHtml).join(", ")}</p>` : ""}
       ${(c.compare || []).map((x) => `<details><summary>Part ${x.part}: ${escapeHtml(x.name)}</summary>
         <div class="compare"><div><span>Before</span><p>${escapeHtml(x.before).replace(/\n/g, "<br>")}</p></div>
         <div><span>After</span><p>${escapeHtml(x.after).replace(/\n/g, "<br>")}</p></div></div></details>`).join("") || "<p>No text changed.</p>"}
@@ -4459,7 +4458,7 @@ function deepSide(p) {
   const open = p.pending_change && p.pending_change.status !== "planning";
   const suggestions = (p.suggestions || []).map((s) => `<li><button type="button" class="deep-suggestion" data-suggest="${escapeHtml(s.id)}">
       <strong>${escapeHtml(s.change)}</strong><small>${escapeHtml(s.reason || "")}</small>
-      <em>${escapeHtml(CHANGE_TYPES[s.type] || s.type)} · parts ${escapeHtml((s.parts || []).join(", "))}</em></button></li>`).join("");
+      <em>${escapeHtml(CHANGE_TYPES[s.type] || s.type)}, parts ${escapeHtml((s.parts || []).join(", "))}</em></button></li>`).join("");
   const b = p.set_b || { questions: [], answers: {} };
   const log = (p.change_log || []).slice().reverse().map((x) => `<li><b>${escapeHtml(x.status)}</b> ${escapeHtml(x.request || "")}${x.version ? ` <small>version ${x.version}</small>` : ""}</li>`).join("");
   return `
@@ -4487,16 +4486,16 @@ function deepSide(p) {
     <div class="panel"><h3>Versions</h3><ul class="deep-versions">${(p.versions || []).slice().reverse().map((v) => `<li class="${v.version === p.current_version ? "current" : ""}">
       <b>Version ${v.version}</b>
       ${v.version === p.current_version ? "<em>current</em>" : `<button class="text-button" type="button" data-restore="${v.version}">Restore</button>`}
-      <small>${escapeHtml(v.note || "")} · ${formatDate(v.created_at)}</small></li>`).join("")}</ul>
+      <small>${escapeHtml(v.note || "")}, ${formatDate(v.created_at)}</small></li>`).join("")}</ul>
       ${log ? `<h4>Changes</h4><ul class="deep-log">${log}</ul>` : ""}</div>`;
 }
 
 function renderDeep(p) {
   const view = $("#deep-project");
   const head = `<button class="back-link" data-go="deep">← Deep Search</button>
-    <div class="page-head"><div><span class="overline">${escapeHtml((DEEP_STAGES[p.stage] || p.stage || "").toUpperCase())}</span>
+    <div class="page-head"><div><span class="overline">${escapeHtml(DEEP_STAGES[p.stage] || p.stage || "")}</span>
       <h2>${escapeHtml(p.title || "Research project")}</h2>
-      <p>${escapeHtml([p.inputs?.organisation, p.inputs?.sector, p.inputs?.level].filter(Boolean).join(" · "))}</p>
+      <p>${escapeHtml([p.inputs?.organisation, p.inputs?.sector, p.inputs?.level].filter(Boolean).join(", "))}</p>
       </div>
       ${p.busy ? "" : '<button class="text-button danger" type="button" data-deep="delete">Delete</button>'}</div>
     ${deepStepper(p.stage)}

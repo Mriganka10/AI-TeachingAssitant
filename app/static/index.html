@@ -5,37 +5,78 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Assistant by Kairoz Corporation</title>
   <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="stylesheet" href="/static/styles.css?v=20261229-fixes3">
+  <link rel="stylesheet" href="/static/styles.css?v=20261229-look3">
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 4l8 7.5V20h-5.5v-5.5h-5V20H4z"/></symbol>
+  <symbol id="i-question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4"/><path d="M12 16.8v.2"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H18v13H6.5A1.5 1.5 0 0 0 5 18.5z"/><path d="M5 18.5A1.5 1.5 0 0 0 6.5 20H18v-3"/><path d="M9 8h5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></symbol>
+  <symbol id="i-picture" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 16-5-5-9 8"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3.5" y="6" width="12" height="12" rx="1.5"/><path d="m15.5 10.5 5-3v9l-5-3"/></symbol>
+  <symbol id="i-sigma" viewBox="0 0 24 24"><path d="M17 5H7l6 7-6 7h10"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19c0-3.2 2.5-5.2 5.5-5.2s5.5 2 5.5 5.2"/><circle cx="17" cy="9.5" r="2.3"/><path d="M15.8 14.1c2.7.1 4.7 1.8 4.7 4.6"/></symbol>
+  <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx=".8"/><rect x="14" y="4" width="6" height="6" rx=".8"/><rect x="4" y="14" width="6" height="6" rx=".8"/><path d="M14 14h2.5v2.5H14zM18.5 18.5H20V20M14 20h2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="m8.2 12.4 2.6 2.6 5-5.6"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3.5 19.5 7.7v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M12 12l7.5-4.3M12 12v8.5M12 12 4.5 7.7"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c0-3.9 3.4-6 7.5-6s7.5 2.1 7.5 6"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m19.5 19.5-4.6-4.6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8.5 4.6L12 13.2 3.5 8.6z"/><path d="m3.5 12.6 8.5 4.6 8.5-4.6"/><path d="m3.5 16.4 8.5 4.1 8.5-4.1"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="m14.5 5 4.5 4.5L8.5 20H4v-4.5z"/><path d="m12.5 7 4.5 4.5"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></symbol>
+  <symbol id="i-signout" viewBox="0 0 24 24"><path d="M10 4.5H5.5v15H10"/><path d="m14.5 8 4 4-4 4M18.5 12H9.5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9.5h17M3.5 14.5h17M9.5 9.5v10"/></symbol>
+  <symbol id="i-slides" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M12 16.5V20M8.5 20h7"/></symbol>
+</svg>
   <!-- Sign in ---------------------------------------------------------------------------- -->
   <section id="login" class="auth-shell">
     <div class="auth-brand">
       <div class="brand-row">
-        <img class="brand-logo" src="/static/logo-mark-white.png" alt="" width="48" height="48">
+        <img class="brand-logo" src="/static/logo-mark.png" alt="" width="44" height="44">
         <div class="brand-name"><strong>Research Assistant</strong><small>by Kairoz Corporation</small></div>
       </div>
 
       <div class="auth-brand-copy">
-        <span class="overline overline-light">TEACHING AND RESEARCH WORKSPACE</span>
-        <h1>Prepare a full lesson<br><em>in one sitting.</em></h1>
-        <p>
-          Describe what you are teaching. Get a teacher's guide with answer keys, student slides
-          with clear diagrams, and an optional narrated video, all grounded in your own course
-          material. Upload a research paper to get a detailed review and a revised version.
-        </p>
+        <h1>Lessons, research and reviews, made from your own material.</h1>
+        <p class="auth-lead">One workspace for the students, teachers and researchers of a college or university.</p>
+
+        <section class="auth-role" data-role="student" aria-label="What students can do">
+          <h3>As a student you can</h3>
+          <ul>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><div><strong>Research a topic in depth</strong><span>A full report with checked sources, written to the standard your mentor expects</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-question"/></svg><div><strong>Ask a quick question</strong><span>A direct answer in seconds, with its sources</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><div><strong>Keep your readings together</strong><span>Notes, papers and data in your own knowledge base</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-sigma"/></svg><div><strong>Work through maths from a photo</strong><span>Every step explained, and your practice answers checked</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-cube"/></svg><div><strong>Explore 3D models</strong><span>Tap any part to see what it is and what it does</span></div></li>
+          </ul>
+        </section>
+
+        <section class="auth-role" data-role="teacher" aria-label="What teachers can do">
+          <h3>As a teacher you can</h3>
+          <ul>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg><div><strong>Prepare a lesson</strong><span>A teacher's guide with answer keys, student slides and a narrated video</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-picture"/></svg><div><strong>Explain a picture</strong><span>A narrated video tour of any diagram, map or photo</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><div><strong>Run a live quiz</strong><span>Students join with a QR code and answer on their phones</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><div><strong>Mark answer scripts</strong><span>Suggested marks against your scheme, which you check and decide</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><div><strong>Run your classes</strong><span>Assignments, submissions and a report for each class</span></div></li>
+          </ul>
+        </section>
+
+        <section class="auth-role" data-role="researcher" aria-label="What researchers can do">
+          <h3>As a researcher you can</h3>
+          <ul>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg><div><strong>Review a manuscript</strong><span>A reviewer's report and a revised version, with tracked changes</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><div><strong>Check claims against published work</strong><span>Each claim looked up in OpenAlex, Crossref, PubMed and arXiv</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><div><strong>Research a question in depth</strong><span>A full report with checked sources, in the academic order</span></div></li>
+          <li><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><div><strong>Keep your research files</strong><span>Related papers to compare your work with</span></div></li>
+          </ul>
+        </section>
       </div>
 
-      <ul class="auth-proof" aria-label="What the workspace prepares">
-        <li><span class="proof-icon">▤</span><div><strong>Teacher's guide</strong><small>Word and PDF, with answer keys</small></div></li>
-        <li><span class="proof-icon">◫</span><div><strong>Student slides</strong><small>Diagrams and animations</small></div></li>
-        <li><span class="proof-icon">▷</span><div><strong>Explainer video</strong><small>Narrated, step by step</small></div></li>
-        <li><span class="proof-icon">✎</span><div><strong>Paper review</strong><small>Report and revised paper</small></div></li>
-        <li><span class="proof-icon">◎</span><div><strong>Picture explainer</strong><small>A 3D video tour of any picture</small></div></li>
-        <li><span class="proof-icon">▦</span><div><strong>Classroom tools</strong><small>QR quizzes, answer marking, maths photos</small></div></li>
-      </ul>
-
-      <p class="auth-footnote">Built for universities, colleges and schools.</p>
+      <p class="auth-footnote">For universities, colleges and schools.</p>
     </div>
 
     <div class="auth-panel">
@@ -109,7 +150,7 @@
   <section id="workspace" class="app-shell hidden">
     <aside class="sidebar">
       <div class="sidebar-brand">
-        <img class="brand-logo small" src="/static/logo-mark-white.png" alt="" width="40" height="40">
+        <img class="brand-logo small" src="/static/logo-mark.png" alt="" width="40" height="40">
         <div><strong>Research Assistant</strong><small>by Kairoz Corporation</small></div>
       </div>
 
@@ -119,56 +160,56 @@
 
       <!-- Teachers: unchanged -->
       <nav class="teacher-only" aria-label="Teaching workspace">
-        <button class="nav-item" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
-        <button class="nav-item" data-go="quick"><span class="nav-icon">?</span><span>Quick answers</span></button>
-        <button class="nav-item" data-go="lessons"><span class="nav-icon">▤</span><span class="lessons-label">My lessons</span></button>
-        <button class="nav-item" data-go="materials"><span class="nav-icon">◧</span><span class="materials-label">Uploaded files</span></button>
-        <button class="nav-item" data-go="explain"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
-        <button class="nav-item" data-go="videos"><span class="nav-icon">▷</span><span class="videos-label">Picture videos</span></button>
-        <button class="nav-item" data-go="maths"><span class="nav-icon">∑</span><span>Solve maths</span></button>
-        <button class="nav-item" data-go="classes"><span class="nav-icon">◉</span><span class="classes-label">Classes</span></button>
-        <button class="nav-item" data-go="quizzes"><span class="nav-icon">▦</span><span>Live quizzes</span></button>
-        <button class="nav-item" data-go="grade"><span class="nav-icon">✓</span><span>Grade answers</span></button>
-        <button class="nav-item" data-go="models"><span class="nav-icon">◆</span><span>3D models</span></button>
-        <button class="nav-item" data-go="account"><span class="nav-icon">☰</span><span>Account and privacy</span></button>
-        <button class="nav-item admin-only hidden" data-go="admin"><span class="nav-icon">⚙</span><span>Admin</span></button>
+        <button class="nav-item" data-go="home"><svg class="nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="nav-item" data-go="quick"><svg class="nav-icon" aria-hidden="true"><use href="#i-question"/></svg><span>Quick answers</span></button>
+        <button class="nav-item" data-go="lessons"><svg class="nav-icon" aria-hidden="true"><use href="#i-book"/></svg><span class="lessons-label">My lessons</span></button>
+        <button class="nav-item" data-go="materials"><svg class="nav-icon" aria-hidden="true"><use href="#i-folder"/></svg><span class="materials-label">Uploaded files</span></button>
+        <button class="nav-item" data-go="explain"><svg class="nav-icon" aria-hidden="true"><use href="#i-picture"/></svg><span>Explain a picture</span></button>
+        <button class="nav-item" data-go="videos"><svg class="nav-icon" aria-hidden="true"><use href="#i-video"/></svg><span class="videos-label">Picture videos</span></button>
+        <button class="nav-item" data-go="maths"><svg class="nav-icon" aria-hidden="true"><use href="#i-sigma"/></svg><span>Solve maths</span></button>
+        <button class="nav-item" data-go="classes"><svg class="nav-icon" aria-hidden="true"><use href="#i-people"/></svg><span class="classes-label">Classes</span></button>
+        <button class="nav-item" data-go="quizzes"><svg class="nav-icon" aria-hidden="true"><use href="#i-qr"/></svg><span>Live quizzes</span></button>
+        <button class="nav-item" data-go="grade"><svg class="nav-icon" aria-hidden="true"><use href="#i-check"/></svg><span>Grade answers</span></button>
+        <button class="nav-item" data-go="models"><svg class="nav-icon" aria-hidden="true"><use href="#i-cube"/></svg><span>3D models</span></button>
+        <button class="nav-item" data-go="account"><svg class="nav-icon" aria-hidden="true"><use href="#i-user"/></svg><span>Account and privacy</span></button>
+        <button class="nav-item admin-only hidden" data-go="admin"><svg class="nav-icon" aria-hidden="true"><use href="#i-sliders"/></svg><span>Admin</span></button>
       </nav>
 
       <!-- Students -->
       <nav class="student-only" aria-label="Student workspace">
-        <button class="nav-item" data-go="start"><span class="nav-icon">⌂</span><span>Home</span></button>
-        <button class="nav-item" data-go="classes"><span class="nav-icon">◉</span><span>My classes</span></button>
+        <button class="nav-item" data-go="start"><svg class="nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="nav-item" data-go="classes"><svg class="nav-icon" aria-hidden="true"><use href="#i-people"/></svg><span>My classes</span></button>
         <div class="nav-group" role="group" aria-label="Research">
-          <span class="nav-group-label"><span class="nav-icon">⌕</span><span>Research</span></span>
-          <button class="nav-item nav-sub" data-go="deep"><span class="nav-icon">◈</span><span>Deep Search</span></button>
-          <button class="nav-item nav-sub" data-go="quick"><span class="nav-icon">?</span><span>Quick Search</span></button>
+          <span class="nav-group-label"><svg class="nav-icon" aria-hidden="true"><use href="#i-search"/></svg><span>Research</span></span>
+          <button class="nav-item nav-sub" data-go="deep"><svg class="nav-icon" aria-hidden="true"><use href="#i-layers"/></svg><span>Deep Search</span></button>
+          <button class="nav-item nav-sub" data-go="quick"><svg class="nav-icon" aria-hidden="true"><use href="#i-question"/></svg><span>Quick Search</span></button>
         </div>
-        <button class="nav-item" data-go="knowledge"><span class="nav-icon">◧</span><span>Knowledge base</span></button>
-        <button class="nav-item nav-disabled" type="button" disabled aria-disabled="true" tabindex="-1"><span class="nav-icon">◎</span><span>Explain a picture</span></button>
-        <button class="nav-item nav-disabled" type="button" disabled aria-disabled="true" tabindex="-1"><span class="nav-icon">▷</span><span>My videos</span></button>
-        <button class="nav-item" data-go="maths"><span class="nav-icon">∑</span><span>Solve maths</span></button>
-        <button class="nav-item" data-go="models"><span class="nav-icon">◆</span><span>3D models</span></button>
-        <button class="nav-item" data-go="account"><span class="nav-icon">☰</span><span>Account and privacy</span></button>
+        <button class="nav-item" data-go="knowledge"><svg class="nav-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Knowledge base</span></button>
+        <button class="nav-item nav-disabled" type="button" disabled aria-disabled="true" tabindex="-1"><svg class="nav-icon" aria-hidden="true"><use href="#i-picture"/></svg><span>Explain a picture</span></button>
+        <button class="nav-item nav-disabled" type="button" disabled aria-disabled="true" tabindex="-1"><svg class="nav-icon" aria-hidden="true"><use href="#i-video"/></svg><span>My videos</span></button>
+        <button class="nav-item" data-go="maths"><svg class="nav-icon" aria-hidden="true"><use href="#i-sigma"/></svg><span>Solve maths</span></button>
+        <button class="nav-item" data-go="models"><svg class="nav-icon" aria-hidden="true"><use href="#i-cube"/></svg><span>3D models</span></button>
+        <button class="nav-item" data-go="account"><svg class="nav-icon" aria-hidden="true"><use href="#i-user"/></svg><span>Account and privacy</span></button>
       </nav>
 
       <!-- Researchers -->
       <nav class="research-only" aria-label="Research workspace">
-        <button class="nav-item" data-go="home"><span class="nav-icon">⌂</span><span>Home</span></button>
-        <button class="nav-item" data-go="reviews"><span class="nav-icon">✎</span><span>Paper reviews</span></button>
-        <button class="nav-item" data-go="materials"><span class="nav-icon">◧</span><span>Research files</span></button>
+        <button class="nav-item" data-go="home"><svg class="nav-icon" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button>
+        <button class="nav-item" data-go="reviews"><svg class="nav-icon" aria-hidden="true"><use href="#i-pen"/></svg><span>Paper reviews</span></button>
+        <button class="nav-item" data-go="materials"><svg class="nav-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Research files</span></button>
         <div class="nav-group" role="group" aria-label="Research">
-          <span class="nav-group-label"><span class="nav-icon">⌕</span><span>Research</span></span>
-          <button class="nav-item nav-sub" data-go="deep"><span class="nav-icon">◈</span><span>Deep Search</span></button>
-          <button class="nav-item nav-sub" data-go="quick"><span class="nav-icon">?</span><span>Quick Search</span></button>
+          <span class="nav-group-label"><svg class="nav-icon" aria-hidden="true"><use href="#i-search"/></svg><span>Research</span></span>
+          <button class="nav-item nav-sub" data-go="deep"><svg class="nav-icon" aria-hidden="true"><use href="#i-layers"/></svg><span>Deep Search</span></button>
+          <button class="nav-item nav-sub" data-go="quick"><svg class="nav-icon" aria-hidden="true"><use href="#i-question"/></svg><span>Quick Search</span></button>
         </div>
-        <button class="nav-item" data-go="account"><span class="nav-icon">☰</span><span>Account and privacy</span></button>
-        <button class="nav-item admin-only hidden" data-go="admin"><span class="nav-icon">⚙</span><span>Admin</span></button>
+        <button class="nav-item" data-go="account"><svg class="nav-icon" aria-hidden="true"><use href="#i-user"/></svg><span>Account and privacy</span></button>
+        <button class="nav-item admin-only hidden" data-go="admin"><svg class="nav-icon" aria-hidden="true"><use href="#i-sliders"/></svg><span>Admin</span></button>
       </nav>
 
       <div class="sidebar-spacer"></div>
 
       <button id="switch-workspace" class="nav-item switch-button staff-only" type="button">
-        <span class="nav-icon">⇄</span><span id="switch-label">Switch to Research</span>
+        <svg class="nav-icon" aria-hidden="true"><use href="#i-swap"/></svg><span id="switch-label">Switch to Research</span>
       </button>
 
       <div class="system-card">
@@ -176,7 +217,7 @@
         <div><strong>Workspace ready</strong><small id="workspace-scope">Private to you</small></div>
       </div>
 
-      <button id="logout" class="nav-item logout-button"><span class="nav-icon">↗</span><span>Sign out</span></button>
+      <button id="logout" class="nav-item logout-button"><svg class="nav-icon" aria-hidden="true"><use href="#i-signout"/></svg><span>Sign out</span></button>
     </aside>
 
     <div class="app-content">
@@ -355,11 +396,11 @@
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li class="teacher-only"><span class="out-icon guide">▤</span><div><strong>Teacher's guide</strong><small>Word and PDF. Timings, answer keys, model answers and notes.</small></div></li>
-                <li class="teacher-only"><span class="out-icon slides">◫</span><div><strong>Student slides</strong><small>PowerPoint with diagrams, examples and quick checks.</small></div></li>
-                <li class="student-only"><span class="out-icon guide">▤</span><div><strong>Study guide</strong><small>Word and PDF. Explanations, worked examples, practice questions with answers, and sources.</small></div></li>
-                <li class="student-only"><span class="out-icon slides">◫</span><div><strong>Slides</strong><small>PowerPoint with diagrams and quick checks, to revise or present from.</small></div></li>
-                <li id="video-output" class="muted-out"><span class="out-icon video">▷</span><div><strong>Explainer video</strong><small id="video-output-note">Optional. Turn it on in step 3.</small></div></li>
+                <li class="teacher-only"><span class="out-icon guide"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span><div><strong>Teacher's guide</strong><small>Word and PDF. Timings, answer keys, model answers and notes.</small></div></li>
+                <li class="teacher-only"><span class="out-icon slides"><svg class="icon" aria-hidden="true"><use href="#i-slides"/></svg></span><div><strong>Student slides</strong><small>PowerPoint with diagrams, examples and quick checks.</small></div></li>
+                <li class="student-only"><span class="out-icon guide"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span><div><strong>Study guide</strong><small>Word and PDF. Explanations, worked examples, practice questions with answers, and sources.</small></div></li>
+                <li class="student-only"><span class="out-icon slides"><svg class="icon" aria-hidden="true"><use href="#i-slides"/></svg></span><div><strong>Slides</strong><small>PowerPoint with diagrams and quick checks, to revise or present from.</small></div></li>
+                <li id="video-output" class="muted-out"><span class="out-icon video"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg></span><div><strong>Explainer video</strong><small id="video-output-note">Optional. Turn it on in step 3.</small></div></li>
               </ul>
               <div class="materials-note staff-only" id="materials-note"></div>
               <button class="primary-button" type="submit" form="teaching-form" id="submit-lesson">
@@ -392,7 +433,7 @@
                   <input id="manuscript-file" type="file" accept=".pdf,.docx,.txt,.md">
                   <span class="drop-icon">⇪</span>
                   <strong id="manuscript-label">Choose the paper or drag it here</strong>
-                  <small>PDF or Word works best · up to 50 MB</small>
+                  <small>PDF or Word works best, up to 50 MB</small>
                 </label>
                 <label class="field hidden" id="manuscript-existing-field">Manuscript
                   <select id="manuscript-existing"></select>
@@ -473,8 +514,8 @@
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon guide">▤</span><div><strong>Review report</strong><small>Word and PDF. Recommendation, scores, strengths, major and minor issues, gaps, a claim-by-claim evidence table and a revision plan.</small></div></li>
-                <li id="revision-output"><span class="out-icon slides">✎</span><div><strong>Revised paper</strong><small>Journal-style Word and PDF with numbered sections, tables and verified references, plus a tracked-changes copy.</small></div></li>
+                <li><span class="out-icon guide"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span><div><strong>Review report</strong><small>Word and PDF. Recommendation, scores, strengths, major and minor issues, gaps, a claim-by-claim evidence table and a revision plan.</small></div></li>
+                <li id="revision-output"><span class="out-icon slides"><svg class="icon" aria-hidden="true"><use href="#i-pen"/></svg></span><div><strong>Revised paper</strong><small>Journal-style Word and PDF with numbered sections, tables and verified references, plus a tracked-changes copy.</small></div></li>
               </ul>
               <div class="materials-note" id="review-note"></div>
               <button class="primary-button" type="submit" form="review-form" id="submit-review">
@@ -507,7 +548,7 @@
                 <div data-picture-source="find" class="hidden">
                   <label class="field">What should the picture show?
                     <div class="find-row">
-                      <input id="find-topic" maxlength="200" placeholder="e.g. human brain anatomy · water cycle · parts of a flower" autocomplete="off">
+                      <input id="find-topic" maxlength="200" placeholder="e.g. human brain anatomy, water cycle, parts of a flower" autocomplete="off">
                       <button class="secondary-button" type="button" id="find-button">Find pictures</button>
                     </div>
                     <small class="field-hint">We search picture libraries such as Wikimedia Commons and Openverse, and check each picture shows your topic. The picture's credit appears in the video.</small>
@@ -520,14 +561,14 @@
                   <img id="picture-preview" class="picture-preview hidden" alt="">
                   <span class="drop-icon" id="picture-icon">⇪</span>
                   <strong id="picture-label">Choose a picture or drag it here</strong>
-                  <small>PNG, JPG or WEBP · up to 15 MB · a clear, well-lit picture works best</small>
+                  <small>PNG, JPG or WEBP, up to 15 MB, a clear, well-lit picture works best</small>
                 </label>
               </fieldset>
 
               <fieldset class="form-card">
                 <legend><b>2</b> What do you want to understand?</legend>
                 <label class="field"><span class="label-line">Your question <span class="optional">optional</span></span>
-                  <textarea id="explain-prompt" maxlength="1000" placeholder="e.g. Explain each part of the human head and what it does · Tell me about the regions on this map · What is happening in this painting?"></textarea>
+                  <textarea id="explain-prompt" maxlength="1000" placeholder="e.g. Explain each part of the human head and what it does"></textarea>
                 </label>
                 <label class="field">Language
                   <input id="explain-language" list="language-options" maxlength="40" value="English" autocomplete="off" placeholder="e.g. Hindi, Bengali, Tamil">
@@ -535,9 +576,9 @@
                 </label>
                 <div class="field">Video length
                   <div class="segmented" role="radiogroup" aria-label="Video length">
-                    <label><input type="radio" name="explain-length" value="short"><span>Short · about 1 min</span></label>
-                    <label><input type="radio" name="explain-length" value="standard" checked><span>Standard · 2–3 min</span></label>
-                    <label><input type="radio" name="explain-length" value="detailed"><span>Detailed · 4–5 min</span></label>
+                    <label><input type="radio" name="explain-length" value="short"><span>Short (about 1 min)</span></label>
+                    <label><input type="radio" name="explain-length" value="standard" checked><span>Standard (2–3 min)</span></label>
+                    <label><input type="radio" name="explain-length" value="detailed"><span>Detailed (4–5 min)</span></label>
                   </div>
                 </div>
               </fieldset>
@@ -560,8 +601,8 @@
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon video">▷</span><div><strong>Explainer video</strong><small>Narrated MP4 with captions. Each part is zoomed, outlined and named.</small></div></li>
-                <li><span class="out-icon guide">◎</span><div><strong>Labelled picture</strong><small>Your picture with every part numbered, to revise from.</small></div></li>
+                <li><span class="out-icon video"><svg class="icon" aria-hidden="true"><use href="#i-video"/></svg></span><div><strong>Explainer video</strong><small>Narrated MP4 with captions. Each part is zoomed, outlined and named.</small></div></li>
+                <li><span class="out-icon guide"><svg class="icon" aria-hidden="true"><use href="#i-picture"/></svg></span><div><strong>Labelled picture</strong><small>Your picture with every part numbered, to revise from.</small></div></li>
               </ul>
               <p class="materials-note">Works for any subject: anatomy, maps, history, art, commerce, engineering and more.</p>
               <button class="primary-button" type="submit" form="explain-form" id="submit-explain">
@@ -603,13 +644,13 @@
                   <img id="maths-preview" class="picture-preview hidden" alt="">
                   <span class="drop-icon" id="maths-icon">∑</span>
                   <strong id="maths-label">Take or choose a photo</strong>
-                  <small>Hold the page flat, in good light, with the whole problem in the frame · up to 15 MB</small>
+                  <small>Hold the page flat, in good light, with the whole problem in the frame, up to 15 MB</small>
                 </label>
               </fieldset>
               <fieldset class="form-card">
                 <legend><b>2</b> What do you need?</legend>
                 <label class="field"><span class="label-line">Your question <span class="optional">optional</span></span>
-                  <textarea id="maths-prompt" maxlength="1000" placeholder="e.g. Solve this step by step · Where did I go wrong? · Explain how to integrate this"></textarea>
+                  <textarea id="maths-prompt" maxlength="1000" placeholder="e.g. Solve this step by step, or: where did I go wrong?"></textarea>
                 </label>
                 <label class="field">Language
                   <input id="maths-language" list="language-options" maxlength="40" value="English" autocomplete="off">
@@ -620,9 +661,9 @@
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon slides">∑</span><div><strong>Clean equations</strong><small>Every line of the photo, typed out properly, to copy.</small></div></li>
-                <li><span class="out-icon guide">▤</span><div><strong>Step-by-step solution</strong><small>Each step explained in simple words, then the final answer.</small></div></li>
-                <li><span class="out-icon video">✓</span><div><strong>Check of your working</strong><small>Mistakes are pointed out with the fix. Two practice problems to try.</small></div></li>
+                <li><span class="out-icon slides"><svg class="icon" aria-hidden="true"><use href="#i-sigma"/></svg></span><div><strong>Clean equations</strong><small>Every line of the photo, typed out properly, to copy.</small></div></li>
+                <li><span class="out-icon guide"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span><div><strong>Step-by-step solution</strong><small>Each step explained in simple words, then the final answer.</small></div></li>
+                <li><span class="out-icon video"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><div><strong>Check of your working</strong><small>Mistakes are pointed out with the fix. Two practice problems to try.</small></div></li>
               </ul>
               <button class="primary-button" type="submit" form="maths-form" id="submit-maths"><span>Explain it</span><span aria-hidden="true">→</span></button>
               <p class="fine-print">Usually ready in under a minute.</p>
@@ -795,7 +836,7 @@
                     <input id="quiz-material" type="file" accept="image/*,.pdf,.docx,.txt,.md">
                     <span class="drop-icon" aria-hidden="true">⇪</span>
                     <strong id="quiz-material-label">Photograph a textbook page, or choose a PDF or Word file</strong>
-                    <small>Questions come only from what is in it · up to 20 MB</small>
+                    <small>Questions come only from what is in it, up to 20 MB</small>
                   </label>
                   <label class="field"><span class="label-line">Or one of your uploaded files <span class="optional">optional</span></span>
                     <select id="quiz-document"><option value="">None</option></select></label>
@@ -958,10 +999,10 @@
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon slides">✓</span><div><strong>Marks for every student</strong><small>By question and by criterion. Answers that need a closer look are flagged for you.</small></div></li>
-                <li><span class="out-icon review">◎</span><div><strong>Class report</strong><small>Common mistakes, the weakest questions, and what to re-teach next lesson.</small></div></li>
-                <li><span class="out-icon guide">▤</span><div><strong>Feedback sheets</strong><small>Word file with a page of feedback per student, to check and print.</small></div></li>
-                <li><span class="out-icon video">▦</span><div><strong>Marks sheet</strong><small>CSV that opens in Excel or Google Sheets.</small></div></li>
+                <li><span class="out-icon slides"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span><div><strong>Marks for every student</strong><small>By question and by criterion. Answers that need a closer look are flagged for you.</small></div></li>
+                <li><span class="out-icon review"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg></span><div><strong>Class report</strong><small>Common mistakes, the weakest questions, and what to re-teach next lesson.</small></div></li>
+                <li><span class="out-icon guide"><svg class="icon" aria-hidden="true"><use href="#i-doc"/></svg></span><div><strong>Feedback sheets</strong><small>Word file with a page of feedback per student, to check and print.</small></div></li>
+                <li><span class="out-icon video"><svg class="icon" aria-hidden="true"><use href="#i-table"/></svg></span><div><strong>Marks sheet</strong><small>CSV that opens in Excel or Google Sheets.</small></div></li>
               </ul>
               <p class="materials-note">For answers students submit through a class, open the assignment in the class instead.</p>
               <button class="primary-button" type="submit" form="grade-form" id="submit-grade"><span>Mark the answers</span><span aria-hidden="true">→</span></button>
@@ -996,7 +1037,7 @@
                 <input id="submission-files" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt">
                 <span class="drop-icon">⇪</span>
                 <strong id="submission-label">Add photos of your written answer</strong>
-                <small>Up to 6 photos or files · a new submission replaces your earlier one</small>
+                <small>Up to 6 photos or files, a new submission replaces your earlier one</small>
               </label>
               <p id="submission-current" class="field-hint"></p>
               <button class="primary-button" type="submit" id="submit-answer"><span>Submit answer</span><span aria-hidden="true">→</span></button>
@@ -1296,7 +1337,7 @@
               <input id="file" type="file" accept=".pdf,.docx,.txt,.md,.csv" required>
               <span class="drop-icon">⇪</span>
               <strong id="file-label">Choose a file or drag it here</strong>
-              <small>PDF, Word, text, Markdown or CSV · up to 50 MB</small>
+              <small>PDF, Word, text, Markdown or CSV, up to 50 MB</small>
             </label>
             <div class="upload-side">
               <label class="field">What kind of material is it?
@@ -1330,7 +1371,7 @@
                   <input id="model-file" type="file" accept=".glb,.stl,.obj">
                   <span class="drop-icon">⇪</span>
                   <strong id="model-file-label">Choose a 3D file</strong>
-                  <small>GLB, STL or OBJ · up to <span id="model-max-mb">100</span> MB</small>
+                  <small>GLB, STL or OBJ, up to <span id="model-max-mb">100</span> MB</small>
                 </label>
                 <button class="primary-button" type="submit" id="model-upload-button">Upload model</button>
               </form>
@@ -1368,7 +1409,7 @@
                   <button type="button" class="text-button" id="card-more">All details ↓</button>
                 </div>
               </div>
-              <p class="fine-print" id="model-hint">Tap or click a part to see what it is · scroll or pinch to zoom into a part and its details appear · double-tap to fly to it · drag to turn.</p>
+              <p class="fine-print" id="model-hint">Tap or click a part to see what it is. Zoom into a part with scroll or pinch and its details appear. Double-tap to fly to it; drag to turn.</p>
               <div class="model-answer hidden" id="model-answer" aria-live="polite">
                 <div class="panel-head"><h3 id="answer-part">Part</h3><span id="answer-confidence" class="score"></span></div>
                 <p id="answer-text"></p>
@@ -1502,6 +1543,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261229-fixes3"></script>
+  <script src="/static/app.js?v=20261229-look3"></script>
 </body>
 </html>
