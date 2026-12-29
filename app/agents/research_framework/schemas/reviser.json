@@ -1,0 +1,111 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "reviser",
+ "type": "object",
+ "properties": {
+  "status": {
+   "type": "string",
+   "enum": [
+    "suggestions",
+    "needs_answer",
+    "ready",
+    "confirm",
+    "declined"
+   ]
+  },
+  "suggestions": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "change": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "fields": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "wording",
+       "emphasis",
+       "assumption",
+       "new_evidence",
+       "new_question"
+      ]
+     }
+    },
+    "required": [
+     "change",
+     "reason",
+     "fields",
+     "type"
+    ],
+    "additionalProperties": false
+   },
+   "maxItems": 5
+  },
+  "changes": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "wording",
+       "emphasis",
+       "assumption",
+       "new_evidence",
+       "new_question"
+      ]
+     },
+     "instruction": {
+      "type": "string"
+     },
+     "fields": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "searches": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 3
+     },
+     "may_change_recommendation": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "type",
+     "instruction",
+     "fields",
+     "searches",
+     "may_change_recommendation"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "question": {
+   "type": "string"
+  },
+  "message_to_student": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "status",
+  "message_to_student"
+ ],
+ "additionalProperties": false
+}

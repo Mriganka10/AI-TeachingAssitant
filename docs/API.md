@@ -131,7 +131,8 @@ POST   /api/deep-research                     {problem_statement, expected_outco
 GET    /api/deep-research                     the account's projects
 GET    /api/deep-research/{id}                one project (poll while "busy" is true)
 POST   /api/deep-research/{id}/inputs         fix the five fields after "needs_input"
-POST   /api/deep-research/{id}/answers        {answers: [{id, answer, skipped}], voice_choice}; Q4 is required
+POST   /api/deep-research/{id}/answers        {answers: [{id, answer, skipped}], voice_choice, ai_allowed};
+                                               Q4 is required; framework projects also need ai_allowed (true/false)
 POST   /api/deep-research/{id}/brief/correct  {correction}
 POST   /api/deep-research/{id}/brief/confirm  start the research
 POST   /api/deep-research/{id}/changes        {request, selection, suggestion_id}
@@ -141,6 +142,8 @@ POST   /api/deep-research/{id}/set-b          {answers: {B1..B5}}
 POST   /api/deep-research/{id}/finalise       needs B3 answered "yes"; exports Word and PDF
 POST   /api/deep-research/{id}/retry          run the step that failed again
 DELETE /api/deep-research/{id}
+GET    /api/deep-research/allowance           today's Deep Search tokens {used, limit, left, resets_at}
+POST   /api/deep-research/{id}/export         one-step projects: Word and PDF of the current version
 GET    /api/deep-research/admin/held          admins: reports held after failed checks
 POST   /api/deep-research/admin/{id}/release
 ```
@@ -155,6 +158,20 @@ a proposed change has `compare` (each changed part, before and after) and its ow
 Teachers in the Teaching workspace get 403. `engine` names the AI that wrote the project
 ("Claude (Anthropic)" or "GPT (OpenAI)"): Claude when `ANTHROPIC_API_KEY` is set, otherwise OpenAI
 (`DEEP_RESEARCH_PROVIDER`).
+
+New projects start with only `problem_statement` (plus organisation, sector, level, institute,
+team_name, file_ids); `expected_outcome` and `voice_choice` are optional and not asked. They go from
+`researching` straight to `review` with `artifacts` (Word and PDF) and `direct: true`; `needs_input`
+means the problem statement must be clearer (POST /inputs). Every step that calls a model returns
+429 once the user's daily allowance is used.
+
+Projects on research framework v1 (`engine_version: "framework"`, the default for new projects)
+return the same keys, plus: `report_html` (the twelve-part report as HTML, model text escaped),
+`outcome_scores` (`[{id, text, percent}]`, how fully each expected outcome is covered),
+`missing_items`, `still_missing`, `budget` (tokens allowed for one run), `budget_notes` and `usage`
+(`agents.{name}.{model, calls, input, cache_write, cache_read, output, tokens, cost_usd}` and a
+`total` with `searches` and `search_cost_usd`). Release returns 409 when a check that can never be
+waived (A3, A7, A8, A17) still fails.
 
 ## Teaching Assistant
 

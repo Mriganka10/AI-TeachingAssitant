@@ -36,6 +36,9 @@ dependencies = [
   "schemdraw>=0.19",
   "rdkit>=2024.3.1",
   "mathml2omml>=0.0.2",
+  # Deep Research framework: reply schemas, the page reader, and reports shown as HTML.
+  "beautifulsoup4>=4.12",
+  "Markdown>=3.6",
 ]
 
 [project.optional-dependencies]
@@ -56,6 +59,9 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# The research framework's own files are kept exactly as supplied (see app/agents/research_framework).
+extend-exclude = ["app/agents/research_framework/checks.py", "app/agents/research_framework/pipeline.py",
+                  "app/agents/research_framework/render.py", "tests/test_research_framework.py"]
 
 [tool.ruff.lint]
 # FastAPI declares dependencies as defaults (Depends(), File(), Form()); that is the framework's

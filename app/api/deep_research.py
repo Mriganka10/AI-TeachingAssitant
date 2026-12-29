@@ -26,6 +26,9 @@ from sqlalchemy.orm import Session
 
 from app.agents.deep_research import pipeline, prompts
 from app.agents.deep_research.claude_api import DeepResearchError
+from app.agents.research_framework import allowance, app_engine
+from app.agents.research_framework.pipeline import NeedsPerson
+from app.agents.research_framework.services import ServiceError
 from app.core.audit import audit
 from app.core.auth import CurrentUser, current_user, is_student
 from app.core.config import settings
@@ -47,7 +50,8 @@ FILE_CHARS = 12_000
 
 class StartProject(BaseModel):
     problem_statement: str = Field(min_length=10, max_length=3000)
-    expected_outcome: str = Field(min_length=5, max_length=4000)
+    # Not asked on the framework's one-box form: the planner sets the outcomes from the problem.
+    expected_outcome: str = Field(default="", max_length=4000)
     organisation: str = Field(default="", max_length=200)
     sector: str = Field(default="", max_length=200)
     level: str = Field(default="MBA", max_length=40)
@@ -66,6 +70,8 @@ class Answer(BaseModel):
 class Answers(BaseModel):
     answers: list[Answer] = Field(max_length=8)
     voice_choice: str | None = Field(default=None, max_length=40)
+    # The yes or no part of question 4, from a button (framework projects): never left to a model.
+    ai_allowed: bool | None = None
 
 
 class Correction(BaseModel):
@@ -128,8 +134,15 @@ def _require_stage(project: dict, *stages: str) -> None:
         raise HTTPException(status_code=409, detail="That is not possible at this stage of the project.")
 
 
+# Steps that call a model (export does not).
+SPENDING = {"plan", "research", "direct", "plan_change", "apply_change", "suggest", "finalise"}
+
+
 def _queue(db: Session, job: AgentJob, project: dict, *, action: dict, stage: str,
            background_tasks: BackgroundTasks) -> None:
+    if (app_engine.is_framework(project) and action.get("kind") in SPENDING and allowance.limit()
+            and allowance.used_today(db, tenant_id=job.tenant_id, email=job.created_by) >= allowance.limit()):
+        raise HTTPException(status_code=429, detail=allowance.message())
     project["action"] = action
     project["last_action"] = action
     project["stage_before"] = project.get("stage")
@@ -185,6 +198,8 @@ def _set_b(project: dict) -> list[tuple[str, str]]:
 
 def serialize(db: Session, job: AgentJob) -> dict:
     project = job.result_payload or {}
+    if app_engine.is_framework(project):
+        return app_engine.serialize(job, project, artifacts=_latest_artifacts(db, job), set_b=_set_b(project))
     stage = project.get("stage", "planning")
     plan_ = project.get("plan") or {}
     review = project.get("review") or {}
@@ -240,6 +255,22 @@ def serialize(db: Session, job: AgentJob) -> dict:
     }
 
 
+def _latest_artifacts(db: Session, job: AgentJob) -> list[dict]:
+    latest = {}
+    for artifact in db.scalars(select(Artifact).where(Artifact.job_id == job.id, Artifact.tenant_id == job.tenant_id)
+                               .order_by(Artifact.created_at.desc())).all():
+        latest.setdefault(artifact.artifact_type, {"id": artifact.id, "type": artifact.artifact_type,
+                                                   "filename": artifact.filename, "created_at": artifact.created_at})
+    return list(latest.values())
+
+
+def _title(project: dict) -> str:
+    if app_engine.is_framework(project):
+        return app_engine.title(project)
+    return ((pipeline.current_report(project) or {}).get("title") or (project.get("plan") or {}).get("main_question")
+            or project.get("inputs", {}).get("problem_statement", "")[:120])
+
+
 # ---------------------------------------------------------------------------
 # Endpoints
 # ---------------------------------------------------------------------------
@@ -255,12 +286,22 @@ def start(body: StartProject, background_tasks: BackgroundTasks, request: Reques
         if len(docs) != len(set(body.file_ids)):
             raise HTTPException(status_code=422, detail="One of the chosen files was not found in your files.")
         files = [{"id": d.id, "filename": d.filename} for d in docs]
+    engine = app_engine.new_engine()
+    direct = engine == app_engine.ENGINE and settings.deep_research_direct
+    if not direct and len(body.expected_outcome.strip()) < 5:
+        raise HTTPException(status_code=422, detail="Write the expected outcome first.")
     voice = body.voice_choice if body.voice_choice in prompts.VOICES else "auto"
     inputs = {k: (v.strip() if isinstance(v, str) else v) for k, v in body.model_dump().items() if k != "file_ids"}
     inputs["voice_choice"] = voice
     job = AgentJob(tenant_id=user.tenant_id, created_by=user.email, agent_type=AGENT_TYPE, status="completed",
                    request_payload={"role": "student" if is_student(user.role) else "researcher"},
                    result_payload={"inputs": inputs, "files": files, "stage": "planning", "versions": [],
+                                   # New projects run on the research framework unless DEEP_RESEARCH_ENGINE says
+                                   # otherwise; a project keeps the engine it started with.
+                                   "engine": engine,
+                                   # Framework projects go from the problem statement to the report in one
+                                   # step: no questions, no brief to confirm, no word limit.
+                                   "direct": engine == app_engine.ENGINE and settings.deep_research_direct,
                                    "author": user.name or user.email.split("@")[0],
                                    # Researchers get the researcher version of the questions and defaults.
                                    "audience": "student" if is_student(user.role) else "researcher"})
@@ -269,7 +310,11 @@ def start(body: StartProject, background_tasks: BackgroundTasks, request: Reques
     record_usage(db, user, "deep_research")
     audit(db, tenant_id=user.tenant_id, actor_email=user.email, event_type="agent.deep_research.started",
           status="success", request=request, entity_type="job", entity_id=job.id, details={})
-    _queue(db, job, _state(job), action={"kind": "plan"}, stage="planning", background_tasks=background_tasks)
+    project = _state(job)
+    if project.get("direct"):
+        _queue(db, job, project, action={"kind": "direct"}, stage="researching", background_tasks=background_tasks)
+    else:
+        _queue(db, job, project, action={"kind": "plan"}, stage="planning", background_tasks=background_tasks)
     return serialize(db, job)
 
 
@@ -280,18 +325,28 @@ def list_projects(user: CurrentUser = Depends(research_user), db: Session = Depe
     out = []
     for job in jobs:
         project = job.result_payload or {}
-        report = pipeline.current_report(project)
+        version = len(project.get("fw_versions") or []) if app_engine.is_framework(project) else project.get("current_version") or 0
         out.append({"id": job.id, "stage": project.get("stage"), "busy": job.status == "running",
-                    "title": (report or {}).get("title") or (project.get("plan") or {}).get("main_question")
-                    or project.get("inputs", {}).get("problem_statement", "")[:120],
-                    "organisation": project.get("inputs", {}).get("organisation", ""),
-                    "version": project.get("current_version") or 0, "started_at": job.started_at})
+                    "title": _title(project), "organisation": project.get("inputs", {}).get("organisation", ""),
+                    "version": version, "started_at": job.started_at})
     return out
+
+
+@router.get("/allowance")
+def daily_allowance(user: CurrentUser = Depends(research_user), db: Session = Depends(get_db)):
+    """Deep Search tokens the user has used today, out of the daily allowance."""
+    return allowance.status(db, tenant_id=user.tenant_id, email=user.email)
 
 
 @router.get("/{project_id}")
 def get_project(project_id: str, user: CurrentUser = Depends(research_user), db: Session = Depends(get_db)):
-    return serialize(db, _project_job(db, project_id, user))
+    job = _project_job(db, project_id, user)
+    project = _state(job)
+    # One-step reports held before they were served directly: open them now (Word and PDF on request).
+    if job.status != "running" and app_engine.serve(project):
+        _save(job, project)
+        db.commit()
+    return serialize(db, job)
 
 
 @router.post("/{project_id}/inputs")
@@ -306,7 +361,11 @@ def update_inputs(project_id: str, body: StartProject, background_tasks: Backgro
                             if k != "file_ids"}, "voice_choice": keep_voice}
     project["answers"] = None
     project["plan"] = {}
-    _queue(db, job, project, action={"kind": "plan"}, stage="planning", background_tasks=background_tasks)
+    project["fw"] = None  # framework projects: start the planner again with the new details
+    if project.get("direct"):
+        _queue(db, job, project, action={"kind": "direct"}, stage="researching", background_tasks=background_tasks)
+    else:
+        _queue(db, job, project, action={"kind": "plan"}, stage="planning", background_tasks=background_tasks)
     return serialize(db, job)
 
 
@@ -331,6 +390,11 @@ def answer_questions(project_id: str, body: Answers, background_tasks: Backgroun
         else:
             answers.append({"id": qid, "question": question.get("text"), "answer": text, "source": "student"})
     project["answers"] = answers
+    if app_engine.is_framework(project):
+        if body.ai_allowed is None:
+            raise HTTPException(status_code=422, detail="Please say whether your institute allows AI-assisted work "
+                                                        "(question 4).")
+        project["ai_allowed"] = body.ai_allowed
     if body.voice_choice and body.voice_choice in (*prompts.VOICES, "auto"):
         project["inputs"]["voice_choice"] = body.voice_choice
     _queue(db, job, project, action={"kind": "plan"}, stage="planning", background_tasks=background_tasks)
@@ -387,7 +451,7 @@ def confirm_change(project_id: str, background_tasks: BackgroundTasks, user: Cur
     if pending.get("status") != "awaiting_confirm":
         raise HTTPException(status_code=409, detail="There is no change waiting for your confirmation.")
     changes = (pending.get("plan") or {}).get("changes") or []
-    if any(c.get("type") == "new_question" for c in changes):
+    if not app_engine.is_framework(project) and any(c.get("type") == "new_question" for c in changes):
         # A new question goes back to the brief for the student to confirm.
         project["brief_correction"] = "; ".join(c.get("instruction", "") for c in changes)
         project["pending_change"] = None
@@ -403,7 +467,9 @@ def cancel_change(project_id: str, user: CurrentUser = Depends(research_user), d
     project = _state(job)
     _require_stage(project, "review")
     pending = project.get("pending_change") or {}
-    if pending:
+    if app_engine.is_framework(project):
+        app_engine.cancel(project)
+    elif pending:
         project.setdefault("change_log", []).append({"request": pending.get("request"), "status": "cancelled",
                                                      "at": _now(), "suggestion_id": pending.get("suggestion_id")})
     project["pending_change"] = None
@@ -421,6 +487,17 @@ def keep_change(project_id: str, background_tasks: BackgroundTasks, user: Curren
     pending = project.get("pending_change") or {}
     if pending.get("status") != "proposed":
         raise HTTPException(status_code=409, detail="There is no change to keep.")
+    if app_engine.is_framework(project):
+        app_engine.keep(project)
+        if project["stage"] != "review":
+            _save(job, project)
+            db.commit()
+            return serialize(db, job)
+        # One-step projects get the new version's Word and PDF; no suggestions (they cost tokens).
+        kind = "export" if project.get("direct") else "suggest"
+        _queue(db, job, project, action={"kind": kind}, stage="review" if kind == "export" else "changing",
+               background_tasks=background_tasks)
+        return serialize(db, job)
     if (pending.get("review") or {}).get("decision") == "stop":
         raise HTTPException(status_code=409, detail="This change failed a quality check, so it cannot be kept. Undo it.")
     number = _add_version(project, pending["proposed_report"], note=pending.get("request", "")[:120])
@@ -445,6 +522,11 @@ def undo_change(project_id: str, user: CurrentUser = Depends(research_user), db:
     pending = project.get("pending_change") or {}
     if pending.get("status") not in ("proposed", "error"):
         raise HTTPException(status_code=409, detail="There is no change to undo.")
+    if app_engine.is_framework(project):
+        app_engine.undo(project)
+        _save(job, project)
+        db.commit()
+        return serialize(db, job)
     snapshot = project.get("snapshot") or {}
     for key in ("analysis", "evidence_log", "research_not_found"):
         if key in snapshot:
@@ -464,6 +546,12 @@ def restore_version(project_id: str, number: int, user: CurrentUser = Depends(re
     job = _project_job(db, project_id, user)
     project = _state(job)
     _require_stage(project, "review", "final")
+    if app_engine.is_framework(project):
+        if not app_engine.restore(project, number):
+            raise HTTPException(status_code=404, detail="That version was not found.")
+        _save(job, project)
+        db.commit()
+        return serialize(db, job)
     if not any(v["version"] == number for v in project.get("versions") or []):
         raise HTTPException(status_code=404, detail="That version was not found.")
     project["current_version"] = number
@@ -505,6 +593,19 @@ def finalise(project_id: str, background_tasks: BackgroundTasks, request: Reques
     return serialize(db, job)
 
 
+@router.post("/{project_id}/export")
+def export_report(project_id: str, background_tasks: BackgroundTasks, user: CurrentUser = Depends(research_user),
+                  db: Session = Depends(get_db)):
+    """Word and PDF of the current version (one-step projects). Uses no tokens."""
+    job = _project_job(db, project_id, user)
+    project = _state(job)
+    _require_stage(project, "review")
+    if not app_engine.needs_export(project):
+        raise HTTPException(status_code=409, detail="The Word and PDF files of this version are ready.")
+    _queue(db, job, project, action={"kind": "export"}, stage="review", background_tasks=background_tasks)
+    return serialize(db, job)
+
+
 @router.post("/{project_id}/retry")
 def retry(project_id: str, background_tasks: BackgroundTasks, user: CurrentUser = Depends(research_user),
           db: Session = Depends(get_db)):
@@ -515,7 +616,8 @@ def retry(project_id: str, background_tasks: BackgroundTasks, user: CurrentUser 
     action = project.get("last_action")
     if not project.get("error") or not action:
         raise HTTPException(status_code=409, detail="There is nothing to try again.")
-    stage = {"plan": "planning", "research": "researching", "finalise": "finalising"}.get(action["kind"], "changing")
+    stage = {"plan": "planning", "research": "researching", "direct": "researching", "finalise": "finalising",
+             "export": "review"}.get(action["kind"], "changing")
     if action["kind"] in ("plan_change", "apply_change") and project.get("pending_change"):
         project["pending_change"]["status"] = "planning" if action["kind"] == "plan_change" else "awaiting_confirm"
     _queue(db, job, project, action=action, stage=stage, background_tasks=background_tasks)
@@ -559,9 +661,10 @@ def held_reports(user: CurrentUser = Depends(admin_user), db: Session = Depends(
         if project.get("stage") != "held":
             continue
         review = project.get("review") or {}
-        out.append({"id": job.id, "owner": job.created_by, "title": pipeline.current_report(project).get("title", ""),
-                    "failing": [{"id": a.get("id"), "problem": a.get("problem"), "question": prompts.CHECK_QUESTIONS.get(a.get("id"))}
-                                for a in review.get("answers") or [] if a.get("id") in (review.get("failing") or [])],
+        failing = app_engine.held_failing(project) if app_engine.is_framework(project) else [
+            {"id": a.get("id"), "problem": a.get("problem"), "question": prompts.CHECK_QUESTIONS.get(a.get("id"))}
+            for a in review.get("answers") or [] if a.get("id") in (review.get("failing") or [])]
+        out.append({"id": job.id, "owner": job.created_by, "title": _title(project), "failing": failing,
                     "started_at": job.started_at})
     return out
 
@@ -573,6 +676,12 @@ def release_report(project_id: str, request: Request, user: CurrentUser = Depend
     if not job or (job.result_payload or {}).get("stage") != "held":
         raise HTTPException(status_code=404, detail="That held report was not found.")
     project = _state(job)
+    if app_engine.is_framework(project):
+        # The framework records who accepted each open check, and why; A3, A7, A8 and A17 can never be waived.
+        blocked = app_engine.release(project, name=user.email, reason="Released after review by an administrator")
+        if blocked:
+            raise HTTPException(status_code=409, detail=f"These checks must be fixed, not waived: {', '.join(blocked)}. "
+                                                        "Ask the student to change the report, or delete it.")
     project["stage"] = "review"
     project.setdefault("review", {})["released_by"] = user.email
     project["review"]["released_at"] = _now()
@@ -640,7 +749,12 @@ def run_deep_research(db: Session, job: AgentJob) -> None:
     try:
         files, student_data = _files(db, job, project)
         project["student_data"] = student_data
-        if kind == "plan":
+        if app_engine.is_framework(project):
+            left = None
+            if allowance.limit():
+                left = max(0, allowance.limit() - allowance.used_today(db, tenant_id=job.tenant_id, email=job.created_by))
+            _run_framework(db, job, project, kind, student_data, progress, allowance_left=left)
+        elif kind == "plan":
             progress("Reading your question")
             out = pipeline.plan(project)
             project["plan"] = out
@@ -701,7 +815,11 @@ def run_deep_research(db: Session, job: AgentJob) -> None:
                 project["finalised_at"] = _now()
         else:
             project["stage"] = project.get("stage_before") or "failed"
-    except DeepResearchError as exc:
+    except NeedsPerson as exc:
+        # The framework's reason is technical ("planner returned an unusable reply twice"): log it.
+        logger.warning("Deep Research step %s needs a person: %s", kind, exc)
+        _failed(project, kind, "This step could not finish. Please try again.")
+    except (DeepResearchError, ServiceError) as exc:
         _failed(project, kind, str(exc))
     except Exception:
         logger.exception("Deep Research step %s failed", kind)
@@ -714,8 +832,42 @@ def run_deep_research(db: Session, job: AgentJob) -> None:
         job.status = "completed"
         job.completed_at = datetime.now(UTC)
         models = (project.get("usage") or {}).get("models") or []
+        if app_engine.is_framework(project):
+            models = sorted({run.get("model", "") for run in (project.get("fw") or {}).get("runs") or []} - {""})
         job.model = "mock" if pipeline.is_mock() else (", ".join(models)[:120] or job.model)
         save()
+
+
+def _run_framework(db: Session, job: AgentJob, project: dict, kind: str | None, student_data: str, progress,
+                   allowance_left: int | None = None) -> None:
+    if kind not in ("plan", "research", "direct", "plan_change", "apply_change", "suggest", "finalise", "export"):
+        project["stage"] = project.get("stage_before") or "failed"
+        return
+    if kind == "export":
+        project["stage"] = "review"
+    else:
+        app_engine.run_action(project, kind, student_text=student_data, progress=progress, allowance_left=allowance_left)
+    if app_engine.needs_export(project):
+        # One-step projects: the report comes with its Word and PDF files (no tokens used).
+        progress("Making the Word and PDF files")
+        _export_framework(db, job, project)
+        project["export_version"] = len(project.get("fw_versions") or [])
+        return
+    if kind == "finalise" and project.get("stage") == "final":
+        progress("Exporting Word and PDF")
+        _export_framework(db, job, project)
+        project["finalised_at"] = _now()
+
+
+def _export_framework(db: Session, job: AgentJob, project: dict) -> None:
+    from app.agents.research_framework.export import export
+    from app.api.routes import _persist_artifact
+
+    title = app_engine.title(project)
+    with tempfile.TemporaryDirectory() as folder:
+        for path in export(app_engine.report_markdown(project), folder=Path(folder), stem=title, title=title):
+            _persist_artifact(db, path, tenant_id=job.tenant_id, job_id=job.id)
+    db.flush()
 
 
 def _apply(project: dict, pending: dict, files: dict, progress) -> None:
@@ -743,7 +895,10 @@ def _failed(project: dict, kind: str | None, message: str) -> None:
         project["stage"] = project.get("stage_before") if project.get("stage_before") not in (None, "planning") else "failed"
     elif kind == "research":
         project["stage"] = "brief"
-    elif kind in ("plan_change", "apply_change", "suggest", "finalise"):
+    elif kind == "direct":
+        # The planner may have found the problem statement unclear; otherwise "Try again" continues.
+        project["stage"] = "needs_input" if (project.get("fw") or {}).get("status") == "needs_input" else "failed"
+    elif kind in ("plan_change", "apply_change", "suggest", "finalise", "export"):
         project["stage"] = "review"
         if kind in ("plan_change", "apply_change") and project.get("pending_change"):
             project["pending_change"]["status"] = "error"

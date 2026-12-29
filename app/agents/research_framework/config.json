@@ -1,0 +1,35 @@
+{
+  "version": "1.0",
+  "models": {
+    "planner": "claude-sonnet-5-6",
+    "researcher": "claude-haiku-5-5",
+    "analyst": "claude-sonnet-5-6",
+    "toolmaker": "claude-sonnet-5-6",
+    "writer": "claude-sonnet-5-6",
+    "editor": "claude-sonnet-5-6",
+    "reviewer": "claude-opus-5-6",
+    "reviser": "claude-sonnet-5-6"
+  },
+  "modes": {
+    "standard": { "tokens_per_page": 1000, "pages_per_batch": 8, "full_sections": 1, "full_section_tokens": 4000, "soft_token_limit": 100000 },
+    "detailed": { "tokens_per_page": 2000, "pages_per_batch": 5, "full_sections": 2, "full_section_tokens": 8000, "soft_token_limit": 200000 }
+  },
+  "max_pages": 20,
+  "max_searches": 20,
+  "max_follow_up_searches": 5,
+  "max_fix_rounds": 2,
+  "max_new_evidence_changes": 3,
+  "outcome_pass_percent": 90,
+  "similarity_limit_percent": 10,
+  "stop_checks": ["A3", "A4", "A5", "A7", "A8", "A13", "A17", "A18"],
+  "never_waived": ["A3", "A7", "A8", "A17"],
+  "reviewer_questions": ["A1", "A2", "A4", "A5", "A6", "A9", "A10", "A11", "A12", "A13", "A14", "A16"],
+  "checks_by_change": {
+    "wording": ["A2", "A12", "A16"],
+    "emphasis": ["A1", "A2", "A4", "A9", "A14", "A16"],
+    "assumption": ["A1", "A2", "A4", "A5", "A6", "A9", "A10", "A11", "A12", "A13", "A14", "A16"],
+    "new_evidence": ["A1", "A2", "A4", "A5", "A6", "A9", "A10", "A11", "A12", "A13", "A14", "A16"]
+  },
+  "regulator_domains": ["rbi.org.in", "sebi.gov.in", "irdai.gov.in", "mca.gov.in", "gov.in", "nic.in", "ugc.gov.in"],
+  "banned_phrases": ["in today's fast-paced world", "rapidly evolving landscape", "delve into", "leverage", "unlock", "harness", "seamless", "robust", "cutting-edge", "game-changer", "holistic", "pivotal", "paradigm shift", "plays a crucial role", "it is important to note", "a testament to", "moreover", "furthermore", "in conclusion", "studies show", "experts say"]
+}

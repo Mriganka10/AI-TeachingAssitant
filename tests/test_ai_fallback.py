@@ -220,6 +220,15 @@ def test_openai_research_is_split_into_small_searches() -> None:
 from app.agents.deep_research import gemini_api
 
 
+@pytest.fixture(autouse=True)
+def _earlier_engine(monkeypatch):
+    """These tests cover the earlier engine, which still runs the projects that started on it."""
+    from app.core.config import settings as _settings
+
+    monkeypatch.setattr(_settings, "deep_research_engine", "legacy")
+
+
+
 def test_the_order_is_claude_then_openai_then_gemini(monkeypatch) -> None:
     monkeypatch.setattr(settings, "deep_research_provider", "auto")
     monkeypatch.setattr(settings, "anthropic_api_key", "")

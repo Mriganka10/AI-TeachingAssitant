@@ -127,6 +127,13 @@ class Settings(BaseSettings):
     quick_answer_reasoning_effort: str = "low"
     quick_answer_max_output_tokens: int = 8_000
     quick_answer_max_turns: int = 30
+    # Before an answer is shown: a check lists what a complete answer must contain and verifies its
+    # facts (web search); under the target coverage, or with a wrong fact, one revision fixes it.
+    quick_answer_verify: bool = True
+    quick_answer_target_coverage: int = 90
+    quick_answer_check_max_output_tokens: int = 3_000
+    # Check the revised answer again (one more short call, no web search), for the coverage figure.
+    quick_answer_recheck: bool = False
     # Deep Research (students and researchers): the framework's planner -> research -> report flow on
     # Claude (ANTHROPIC_API_KEY) with web search. Empty model = ANTHROPIC_MODEL.
     deep_research_enabled: bool = True
@@ -139,6 +146,24 @@ class Settings(BaseSettings):
     # Cheaper Claude model for the steps that do not write the report: searching, editing, quality
     # checks and suggestions. Empty = the main model. If the account cannot use it, the main model is used.
     deep_research_light_model: str = "claude-sonnet-5-6"
+    # Engine for new Deep Research projects: "framework" (research framework 1.0: Haiku reads the
+    # sources, Sonnet plans, analyses and writes, Opus reviews) or "legacy" (the earlier engine).
+    # Projects keep the engine they started with.
+    deep_research_engine: str = "framework"
+    deep_research_token_budget: int = 100_000  # a complete framework run stays under this many tokens
+    # Deep Search tokens each user may spend per day (framework projects: agents and Claude web search).
+    # 0 = no daily limit. The day starts at midnight at this offset from UTC (330 = India time).
+    # Framework projects go straight from the problem statement to the report (no expected outcome,
+    # no questions, no brief to confirm, no word limit). False brings back the questions and brief.
+    deep_research_direct: bool = True
+    deep_research_daily_tokens_per_user: int = 1_000_000
+    deep_research_day_utc_offset_minutes: int = 330
+    # Web search for the framework: "auto" uses the first service with a key, cheapest first:
+    # DeepSeek Search ($0.75 per 1,000, page text included), then Brave, then Tavily.
+    deep_research_search_provider: str = "auto"
+    deep_research_results_per_search: int = 5
+    deepseek_api_key: str = ""
+    tavily_api_key: str = ""
     deep_research_research_pieces: int = 5  # research runs as this many short searches, not one long one
     deep_research_piece_tokens: int = 5_000  # notes written per research piece (Claude)
     deep_research_search_country: str = "IN"  # ranks local results first (two letters; empty = none)

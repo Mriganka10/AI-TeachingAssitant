@@ -255,8 +255,10 @@ def run_answer(db: Session, job: AgentJob) -> None:
                             "answered_at": _now()}
             logger.exception("Quick answer failed")
             continue
+        # The check's result stays on the server (serialize leaves it out).
+        quality = answer.pop("quality", None)
         turns[index] = {**turn, "status": "done", "answer": answer, "text": plain_text(answer),
-                        "answered_at": _now()}
+                        "answered_at": _now(), **({"quality": quality} if quality else {})}
         job.model = model
         if not result.get("title"):
             result["title"] = answer.get("title") or turn["question"][:80]

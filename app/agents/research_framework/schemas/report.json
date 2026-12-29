@@ -1,0 +1,535 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "report",
+ "type": "object",
+ "properties": {
+  "title": {
+   "type": "string"
+  },
+  "keywords": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "minItems": 3,
+   "maxItems": 6
+  },
+  "executive_summary": {
+   "type": "string"
+  },
+  "problem": {
+   "type": "object",
+   "properties": {
+    "situation": {
+     "type": "string"
+    },
+    "main_question": {
+     "type": "string"
+    },
+    "research_questions": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "text"
+      ],
+      "additionalProperties": false
+     },
+     "minItems": 1
+    },
+    "scope": {
+     "type": "string"
+    },
+    "framework": {
+     "type": "object",
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "why_it_fits": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "name",
+      "why_it_fits"
+     ],
+     "additionalProperties": false
+    },
+    "expected_outcomes": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       },
+       "answered_in": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       },
+       "status": {
+        "type": "string",
+        "enum": [
+         "answered",
+         "partly",
+         "needs_data"
+        ]
+       }
+      },
+      "required": [
+       "id",
+       "text",
+       "answered_in",
+       "status"
+      ],
+      "additionalProperties": false
+     },
+     "minItems": 1
+    }
+   },
+   "required": [
+    "situation",
+    "main_question",
+    "research_questions",
+    "scope",
+    "framework",
+    "expected_outcomes"
+   ],
+   "additionalProperties": false
+  },
+  "context": {
+   "type": "string"
+  },
+  "stakeholders": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "problem": {
+      "type": "string"
+     },
+     "basis": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "group",
+     "goal",
+     "problem",
+     "basis"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 2,
+   "maxItems": 4
+  },
+  "priority_group": {
+   "type": "object",
+   "properties": {
+    "group": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "group",
+    "reason"
+   ],
+   "additionalProperties": false
+  },
+  "competitors": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "strength": {
+      "type": "string"
+     },
+     "weakness": {
+      "type": "string"
+     },
+     "likely_next_move": {
+      "type": "string"
+     },
+     "meaning_for_plan": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "strength",
+     "weakness",
+     "likely_next_move",
+     "meaning_for_plan"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 1
+  },
+  "own_position": {
+   "type": "string"
+  },
+  "findings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "rq_id": {
+      "type": "string"
+     },
+     "finding": {
+      "type": "string"
+     },
+     "confidence": {
+      "type": "string",
+      "enum": [
+       "high",
+       "medium",
+       "low"
+      ]
+     },
+     "confidence_reason": {
+      "type": "string"
+     },
+     "evidence_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "rq_id",
+     "finding",
+     "confidence",
+     "confidence_reason",
+     "evidence_ids"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 1
+  },
+  "discussion": {
+   "type": "string"
+  },
+  "source_disagreements": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "counter_argument": {
+   "type": "string"
+  },
+  "recommendations": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "idea": {
+      "type": "string"
+     },
+     "delivers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1
+     },
+     "answers_rq": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "group": {
+      "type": "string"
+     },
+     "how_it_works": {
+      "type": "string"
+     },
+     "business_case": {
+      "type": "string"
+     },
+     "feasibility": {
+      "type": "string"
+     },
+     "scores": {
+      "type": "object",
+      "properties": {
+       "value": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+       },
+       "feasibility": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+       },
+       "return_or_impact": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+       }
+      },
+      "required": [
+       "value",
+       "feasibility",
+       "return_or_impact"
+      ],
+      "additionalProperties": false
+     },
+     "score_reasons": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "idea",
+     "delivers",
+     "answers_rq",
+     "group",
+     "how_it_works",
+     "business_case",
+     "feasibility",
+     "scores",
+     "score_reasons"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 3,
+   "maxItems": 5
+  },
+  "rejected_option": {
+   "type": "object",
+   "properties": {
+    "idea": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "idea",
+    "reason"
+   ],
+   "additionalProperties": false
+  },
+  "roadmap": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "phase": {
+      "type": "string"
+     },
+     "work": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string"
+     },
+     "measure": {
+      "type": "string"
+     },
+     "condition": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "phase",
+     "work",
+     "owner",
+     "measure",
+     "condition"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 2
+  },
+  "funding": {
+   "type": "string"
+  },
+  "risks": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "risk": {
+      "type": "string"
+     },
+     "likelihood": {
+      "type": "string",
+      "enum": [
+       "H",
+       "M",
+       "L"
+      ]
+     },
+     "impact": {
+      "type": "string",
+      "enum": [
+       "H",
+       "M",
+       "L"
+      ]
+     },
+     "action": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "risk",
+     "likelihood",
+     "impact",
+     "action"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 2
+  },
+  "limitations": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "minItems": 1
+  },
+  "not_found": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "ethics": {
+   "type": "string"
+  },
+  "further_research": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "literature_review": {
+   "type": "object",
+   "properties": {
+    "review": {
+     "type": "string"
+    },
+    "gap": {
+     "type": "string"
+    },
+    "studies": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "evidence_id": {
+        "type": "string"
+       },
+       "method_and_sample": {
+        "type": "string"
+       },
+       "finding": {
+        "type": "string"
+       },
+       "used_in": {
+        "type": "array",
+        "items": {
+         "type": "integer"
+        }
+       }
+      },
+      "required": [
+       "evidence_id",
+       "method_and_sample",
+       "finding",
+       "used_in"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "required": [
+    "review",
+    "gap",
+    "studies"
+   ],
+   "additionalProperties": false
+  },
+  "method": {
+   "type": "object",
+   "properties": {
+    "design": {
+     "type": "string"
+    },
+    "selection": {
+     "type": "string"
+    },
+    "analysis": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "design",
+    "selection",
+    "analysis"
+   ],
+   "additionalProperties": false
+  }
+ },
+ "required": [
+  "title",
+  "keywords",
+  "executive_summary",
+  "problem",
+  "context",
+  "stakeholders",
+  "priority_group",
+  "competitors",
+  "own_position",
+  "findings",
+  "discussion",
+  "source_disagreements",
+  "counter_argument",
+  "recommendations",
+  "rejected_option",
+  "roadmap",
+  "funding",
+  "risks",
+  "limitations",
+  "not_found",
+  "ethics",
+  "further_research",
+  "literature_review",
+  "method"
+ ],
+ "additionalProperties": false
+}

@@ -123,7 +123,31 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
 - **Quick Search** (students and researchers; teachers call it Quick answers) uses the OpenAI key
   with web search and gives a direct answer with follow-ups. It also draws on the person's own
   files (a student's knowledge base, a researcher's research files) when they help.
-- **Deep Search** (students and researchers) runs the Kairoz business research framework on
+- **Deep Search** takes only the problem statement (plus organisation, sector and level) and
+  goes straight to the report with its Word and PDF files (`DEEP_RESEARCH_DIRECT`): the planner sets
+  the outcomes itself, nothing is asked, no brief is confirmed and there is no word limit. The
+  user's own files from the knowledge base can be added. Each user may spend
+  `DEEP_RESEARCH_DAILY_TOKENS_PER_USER` (1,000,000) Deep Search tokens a day, India time; the form
+  shows today's use, new work is refused once it is used, and a run stops at its next step.
+- **Quick Search** answers on OpenAI; before an answer is shown, a check lists what a complete
+  answer must contain, verifies the facts with web search, and when coverage is under 90% (or a
+  fact is wrong) one revision fixes it (`QUICK_ANSWER_VERIFY`). `scripts/eval_quick_search.py`
+  scores answers to the Queries.xlsx problems against their expected outcomes.
+- Deep Search runs research framework v1
+  (`app/agents/research_framework`, `DEEP_RESEARCH_ENGINE=framework`). Eight agents share the
+  work: Claude Haiku 5.5 picks facts from web pages; Claude Sonnet 5.6 plans, analyses, makes the
+  tools, writes, edits and revises; Claude Opus 5.6 does the final quality review. Search is
+  DeepSeek Search (`DEEPSEEK_API_KEY`), with Brave or Tavily as backups, and Claude's own web search
+  on the Anthropic key when none of those keys is set; pages are read from the
+  search reply or downloaded (HTML and PDF), and each page is cut to its best passages before
+  Haiku sees it. Evidence quotes are copied by code from the page, never written by a model.
+  A complete run is kept under `DEEP_RESEARCH_TOKEN_BUDGET` (100,000): when a fix round would go
+  past it, the report goes to an admin instead. The page shows how fully each expected outcome is
+  covered; admins also see tokens and cost per agent. `scripts/pilot_research_framework.py` runs
+  six Queries.xlsx problems end to end and prints these figures (`--simulate` for an offline run,
+  `--only mahindra --repeat 3` for an average cost per report). Projects started earlier keep the
+  earlier engine, described next.
+- The earlier Deep Search engine (`DEEP_RESEARCH_ENGINE=legacy`) runs the Kairoz business research framework on
   Claude (`ANTHROPIC_API_KEY`) with Claude's web search when that key is set, otherwise on the
   OpenAI key (OpenAI web search), otherwise on the Gemini key (Grounding with Google Search); a
   step one service cannot do (no credit, rate limit, unreachable) moves to the next. On OpenAI

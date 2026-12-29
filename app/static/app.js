@@ -4170,15 +4170,13 @@ async function refreshDeep(id) {
   deep.project = null;
   view.classList.add("hidden");
   home.classList.remove("hidden");
-  $("#deep-voice").innerHTML = Object.entries(VOICE_NAMES)
-    .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`).join("");
+  deepAllowance();
   // Researchers write papers, grant reports and policy briefs rather than student projects.
   if (isResearcher()) {
     $("#deep-level").value = "Faculty or researcher";
     $("#deep-org").placeholder = "e.g. Indian private banks, or one company";
     $("#deep-team").placeholder = "e.g. A. Banerjee and S. Sen";
     $("#deep-problem").placeholder = "e.g. How do digital onboarding rules affect NRI account opening at Indian private banks?";
-    $("#deep-outcome").placeholder = "e.g. 1. Map the rules 2. Measure the effect on account opening 3. Recommend policy changes";
   }
   try {
     const all = await api("/api/documents");
@@ -4209,16 +4207,30 @@ async function refreshDeep(id) {
   }
 }
 
+// Today's use of the daily Deep Search allowance, under the Start button.
+async function deepAllowance() {
+  const note = $("#deep-allowance");
+  if (!note) return;
+  try {
+    const a = await api("/api/deep-research/allowance");
+    if (!a.limit) { note.textContent = ""; return; }
+    const fmt = (n) => Number(n).toLocaleString("en-IN");
+    note.textContent = a.left > 0 ? `Today you have used ${fmt(a.used)} of your ${fmt(a.limit)} Deep Search tokens.`
+      : `You have used today's ${fmt(a.limit)} Deep Search tokens. They start again at midnight, India time.`;
+    $("#deep-start").disabled = a.left <= 0;
+  } catch (_) {
+    note.textContent = "";
+  }
+}
+
 function deepInputs() {
   return {
     problem_statement: $("#deep-problem").value.trim(),
-    expected_outcome: $("#deep-outcome").value.trim(),
     organisation: $("#deep-org").value.trim(),
     sector: $("#deep-sector").value.trim(),
     level: $("#deep-level").value,
     institute: $("#deep-institute").value.trim(),
     team_name: $("#deep-team").value.trim(),
-    voice_choice: $("#deep-voice").value,
     file_ids: Array.from($$('input[name="deep-file"]:checked')).map((box) => box.value).slice(0, 5),
   };
 }
@@ -4277,6 +4289,8 @@ function deepTable(title, header, rows) {
 }
 
 function deepReport(p) {
+  // Framework projects: the server renders the report (model text escaped there).
+  if (p.engine_version === "framework") return `<article class="deep-report deep-report-html" id="deep-report">${p.report_html || ""}</article>`;
   const r = p.report || {};
   const ev = Object.fromEntries((p.evidence_log || []).map((item) => [item.id, item]));
   const t = (text) => deepText(text, ev);
@@ -4341,7 +4355,12 @@ function deepProgress(p) {
     <p class="fine-print">${long} You can leave this page; it keeps going.</p></div>`;
 }
 
-function deepStepper(stage) {
+function deepStepper(stage, direct) {
+  if (direct) {
+    // One-step projects: research, then the report.
+    const ready = ["review", "changing", "final"].includes(stage);
+    return `<ol class="deep-stepper deep-stepper-2"><li class="${ready ? "done" : "now"}">Research</li><li class="${ready ? "now" : ""}">Report</li></ol>`;
+  }
   const order = ["questions", "brief", "researching", "review", "final"];
   const at = { planning: 0, needs_input: 0, questions: 0, brief: 1, researching: 2, held: 2, review: 3, changing: 3, finalising: 3, final: 4, stopped: 0, failed: 0 }[stage] ?? 0;
   const names = ["Questions", "Brief", "Report", "Review and change", "Final"];
@@ -4358,6 +4377,10 @@ function deepQuestions(p) {
       <textarea rows="2" data-question="${escapeHtml(q.id)}" ${q.id === "Q4" ? "required" : ""} placeholder="${q.id === "Q4"
         ? (p.audience === "researcher" ? "e.g. Yes, the journal allows AI assistance if it is disclosed; thesis layout, 6,000 words, APA 7"
           : "e.g. Yes, AI-assisted work is allowed with a statement; standard layout, 3,500 words, APA 7") : ""}">${escapeHtml(q.suggested_answer || "")}</textarea>
+      ${q.id === "Q4" && p.engine_version === "framework" ? `<div class="deep-allowed" role="radiogroup" aria-label="Does your institute allow AI-assisted work?">
+        <span>Does your institute allow AI-assisted work?</span>
+        <label class="check-row"><input type="radio" name="deep-ai-allowed" value="yes" required> <span>Yes</span></label>
+        <label class="check-row"><input type="radio" name="deep-ai-allowed" value="no"> <span>No</span></label></div>` : ""}
       ${q.id !== "Q4" ? `<label class="check-row"><input type="checkbox" data-skip="${escapeHtml(q.id)}"> <span>Skip: use the suggested answer</span></label>` : ""}</div>`).join("")}
     <label class="field">Expert voice<select id="deep-answer-voice">${Object.entries(VOICE_NAMES).map(([v, l]) =>
       `<option value="${v}" ${v === (p.inputs.voice_choice || "auto") ? "selected" : ""}>${escapeHtml(l)}</option>`).join("")}</select></label>
@@ -4372,12 +4395,13 @@ function deepBrief(p) {
       <dt>Main question</dt><dd>${escapeHtml(b.main_question || "")}</dd>
       <dt>Research questions</dt><dd>${(b.research_questions || []).map((q) => `${escapeHtml(q.id)}: ${escapeHtml(q.text)}`).join("<br>")}</dd>
       <dt>Expected outcomes, most important first</dt><dd>${(b.outcome_order || Object.keys(outcome)).map((id) => `${escapeHtml(id)}: ${escapeHtml(outcome[id] || "")}`).join("<br>")}</dd>
-      <dt>Covers</dt><dd>${escapeHtml(b.scope?.covers || "")}</dd><dt>Leaves out</dt><dd>${escapeHtml(b.scope?.excludes || "")}</dd>
+      <dt>Covers</dt><dd>${escapeHtml(b.scope?.covers || "")}</dd>${b.scope?.excludes ? `<dt>Leaves out</dt><dd>${escapeHtml(b.scope.excludes)}</dd>` : ""}
       <dt>Framework</dt><dd>${escapeHtml(b.framework?.name || "")}${b.framework?.why_it_fits ? `: ${escapeHtml(b.framework.why_it_fits)}` : ""}</dd>
       <dt>Voice, layout, length and referencing</dt><dd>${escapeHtml(VOICE_NAMES[b.expert_voice] || b.expert_voice || "")}, ${escapeHtml(b.layout || "standard")} layout,
         ${escapeHtml(String(b.word_limit || 3500))} words, ${escapeHtml(b.referencing_style || "APA 7")}</dd>
       <dt>Project type</dt><dd>${escapeHtml((b.project_type || "").replace("_", " "))}${b.second_type ? ` and ${escapeHtml(b.second_type.replace("_", " "))}` : ""}</dd>
       ${b.reader ? `<dt>Reader</dt><dd>${escapeHtml(b.reader)}</dd>` : ""}
+      ${(b.must_have || []).length ? `<dt>Figures the report must have</dt><dd>${b.must_have.map(escapeHtml).join("<br>")}</dd>` : ""}
       <dt>Assumptions from skipped questions</dt><dd>${(b.assumptions || []).map(escapeHtml).join("<br>") || "None"}</dd>
       <dt>Data still to be collected</dt><dd>${(b.data_to_collect || []).map(escapeHtml).join("<br>") || "None"}</dd>
     </dl>
@@ -4392,7 +4416,7 @@ function deepInputForm(p) {
   const issues = (p.plan.input_issues || []).map((x) => `<li>${escapeHtml(x)}</li>`).join("");
   return `<form class="form-card" id="deep-fix"><h3>Please check your project details</h3>${issues ? `<ul class="notice">${issues}</ul>` : ""}
     <label class="field">Problem statement<textarea id="fix-problem" rows="3" required>${escapeHtml(i.problem_statement || "")}</textarea></label>
-    <label class="field">Expected outcome<textarea id="fix-outcome" rows="3" required>${escapeHtml(i.expected_outcome || "")}</textarea></label>
+    ${p.direct ? "" : `<label class="field">Expected outcome<textarea id="fix-outcome" rows="3" required>${escapeHtml(i.expected_outcome || "")}</textarea></label>`}
     <div class="field-row"><label class="field">Organisation<input id="fix-org" value="${escapeHtml(i.organisation || "")}"></label>
       <label class="field">Sector<input id="fix-sector" value="${escapeHtml(i.sector || "")}"></label></div>
     <button class="primary-button" type="submit"><span>Check again</span><span aria-hidden="true">→</span></button></form>`;
@@ -4452,7 +4476,66 @@ function deepPending(p) {
   return "";
 }
 
+// How fully the report covers each expected outcome (the reviewer scores each outcome's checklist;
+// code works out the percentage). Below 90%, the missing items go back to be fixed.
+function deepOutcomes(p) {
+  const scores = p.outcome_scores || [];
+  if (!scores.length) return "";
+  const missing = (p.missing_items || []).filter((m) => m.missing || m.item);
+  return `<div class="panel deep-outcomes"><h3>${p.direct ? "What the report covers" : "Your expected outcomes"}</h3>
+    <ul>${scores.map((o) => `<li class="${o.percent >= 90 ? "ok" : "bad"}"><span><b>${escapeHtml(o.id)}</b> ${escapeHtml(o.text)}</span>
+      <span class="deep-meter" role="img" aria-label="${o.percent}% covered"><i style="width:${Math.max(0, Math.min(100, o.percent))}%"></i></span>
+      <small>${o.percent}% covered</small></li>`).join("")}</ul>
+    ${missing.length ? `<details><summary>Still missing (${missing.length})</summary><ul>${missing.map((m) =>
+      `<li>${escapeHtml(m.outcome_id)}: ${escapeHtml(m.missing || m.item)}${m.private_data ? " <small>(needs your own data)</small>" : ""}</li>`).join("")}</ul></details>` : ""}</div>`;
+}
+
+// Tokens and cost of the project, per agent: for administrators.
+function deepUsage(p) {
+  if (!p.usage) return "";
+  const t = p.usage.total;
+  const rows = Object.entries(p.usage.agents || {}).map(([agent, r]) => `<tr><td>${escapeHtml(agent)}</td><td>${escapeHtml(String(r.model || "").replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^\w/, (c) => c.toUpperCase()))}</td>
+    <td>${r.calls}</td><td>${r.tokens.toLocaleString("en-IN")}</td><td>$${r.cost_usd.toFixed(3)}</td></tr>`).join("");
+  // Shown once the account check confirms an administrator (that check may finish after this draws).
+  return `<details class="panel deep-usage admin-only${state.account?.is_admin ? "" : " hidden"}"><summary><h3>Tokens and cost</h3><span>${t.tokens.toLocaleString("en-IN")} tokens, $${t.cost_usd.toFixed(2)}</span></summary>
+    <table><thead><tr><th>Agent</th><th>Model</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td colspan="3">Web search (${t.searches})</td><td>${t.search_tokens ? t.search_tokens.toLocaleString("en-IN") : ""}</td><td>$${t.search_cost_usd.toFixed(3)}</td></tr></tfoot></table>
+    <p class="field-hint">Budget for one run: ${Number(p.budget || 0).toLocaleString("en-IN")} tokens for the agents${t.search_tokens ? "; web search tokens are counted on their own line" : ""}. ${(p.budget_notes || []).map(escapeHtml).join(" ")}</p></details>`;
+}
+
+// One-step projects: downloads, an optional change, then what the report covers.
+function deepSideDirect(p) {
+  const downloads = (p.artifacts || []).map((a) => `<a class="secondary-button" href="/api/artifacts/${escapeHtml(a.id)}">Download ${a.type === "pdf" ? "PDF" : "Word"}</a>`).join("");
+  const open = p.pending_change && p.pending_change.status !== "planning";
+  const log = (p.change_log || []).slice().reverse().map((x) => `<li><b>${escapeHtml(x.status)}</b> ${escapeHtml(x.request || "")}</li>`).join("");
+  return `
+    <div class="panel deep-final"><h3>Your report is ready</h3>
+      ${(p.open_checks || []).length ? `<p class="field-hint">${p.open_checks.length === 1 ? "One point" : `${p.open_checks.length} points`} could not be confirmed by the final review. They are listed at the top of the report and in the files: check them before you use it.</p>` : ""}
+      ${downloads ? `<div class="deep-actions">${downloads}</div>`
+        : `<p class="field-hint">The Word and PDF files of this version are not made yet.</p>
+           <button class="secondary-button" type="button" data-deep="export">Make Word and PDF</button>`}
+      <p class="field-hint">${p.audience === "researcher"
+        ? "Check every source and disclose the AI assistance as your journal or funder requires. Run a similarity check before you submit."
+        : "Check the sources and keep the AI use statement. Run your institute's similarity checker before you submit."}</p></div>
+    ${deepPending(p)}
+    ${!open ? `<form class="panel" id="deep-change-form"><h3>Ask for a change <span class="optional">optional</span></h3>
+      <p class="field-hint">For example “use 12% growth, not 14%”, “give more space to competitors” or “add HDFC Bank”. Select text in the report to comment on it.
+        ${p.new_evidence_left === 0 ? "This report has no new-evidence changes left." : `New-evidence changes left: ${p.new_evidence_left}.`}</p>
+      ${deep.selection ? `<blockquote class="deep-selection">${escapeHtml(deep.selection.slice(0, 400))} <button class="text-button" type="button" data-deep="clear-selection">Remove</button></blockquote>` : ""}
+      <textarea id="deep-change-text" rows="3" required minlength="3" maxlength="2000"></textarea>
+      <button class="primary-button inline" type="submit"><span>Send</span></button></form>` : ""}
+    ${deepOutcomes(p)}
+    ${deepChecks(p)}
+    ${deepUsage(p)}
+    ${(p.versions || []).length > 1 || log ? `<div class="panel"><h3>Versions</h3><ul class="deep-versions">${(p.versions || []).slice().reverse().map((v) => `<li class="${v.version === p.current_version ? "current" : ""}">
+      <b>Version ${v.version}</b>
+      ${v.version === p.current_version ? "<em>current</em>" : `<button class="text-button" type="button" data-restore="${v.version}">Restore</button>`}
+      <small>${escapeHtml(v.note || "")}, ${formatDate(v.created_at)}</small></li>`).join("")}</ul>
+      ${log ? `<h4>Changes</h4><ul class="deep-log">${log}</ul>` : ""}</div>` : ""}`;
+}
+
 function deepSide(p) {
+  if (p.direct) return deepSideDirect(p);
   const final = p.stage === "final";
   const downloads = (p.artifacts || []).map((a) => `<a class="secondary-button" href="/api/artifacts/${escapeHtml(a.id)}">Download ${a.type === "pdf" ? "PDF" : "Word"}</a>`).join("");
   const open = p.pending_change && p.pending_change.status !== "planning";
@@ -4474,7 +4557,9 @@ function deepSide(p) {
       ${deep.selection ? `<blockquote class="deep-selection">${escapeHtml(deep.selection.slice(0, 400))} <button class="text-button" type="button" data-deep="clear-selection">Remove</button></blockquote>` : ""}
       <textarea id="deep-change-text" rows="3" required minlength="3" maxlength="2000"></textarea>
       <button class="primary-button inline" type="submit"><span>Send</span><span aria-hidden="true">→</span></button></form>` : ""}
+    ${deepOutcomes(p)}
     ${deepChecks(p)}
+    ${deepUsage(p)}
     ${!final ? `<form class="panel" id="deep-setb"><h3>Before the final version</h3>
       <p class="field-hint">Answer these before you finalise. Question 3 must be “yes”.</p>
       ${b.questions.map((q) => `<label class="field"><span><b>${q.id.slice(1)}.</b> ${escapeHtml(q.text)}</span>
@@ -4498,7 +4583,7 @@ function renderDeep(p) {
       <p>${escapeHtml([p.inputs?.organisation, p.inputs?.sector, p.inputs?.level].filter(Boolean).join(", "))}</p>
       </div>
       ${p.busy ? "" : '<button class="text-button danger" type="button" data-deep="delete">Delete</button>'}</div>
-    ${deepStepper(p.stage)}
+    ${deepStepper(p.stage, p.direct)}
     ${p.error ? `<p class="notice error">${escapeHtml(p.error)} ${p.busy ? "" : '<button class="text-button" type="button" data-deep="retry">Try again</button>'}</p>` : ""}`;
   let body = "";
   if (p.busy && !["review", "final"].includes(p.stage) && p.stage !== "changing") body = deepProgress(p);
@@ -4563,6 +4648,7 @@ document.addEventListener("click", async (event) => {
   if (action === "keep") deepCall("/changes/keep");
   if (action === "undo") deepCall("/changes/undo");
   if (action === "retry") deepCall("/retry");
+  if (action === "export") deepCall("/export");
   if (action === "clear-selection") { deep.selection = ""; renderDeep(deep.project); }
   if (action === "finalise") {
     await saveSetB(false);
@@ -4598,14 +4684,16 @@ document.addEventListener("submit", (event) => {
       id: box.dataset.question, answer: box.value.trim(),
       skipped: Boolean(document.querySelector(`[data-skip="${box.dataset.question}"]`)?.checked),
     }));
-    deepCall("/answers", { answers, voice_choice: $("#deep-answer-voice").value });
+    const allowed = document.querySelector('input[name="deep-ai-allowed"]:checked');
+    deepCall("/answers", { answers, voice_choice: $("#deep-answer-voice").value,
+      ...(allowed ? { ai_allowed: allowed.value === "yes" } : {}) });
   } else if (form.id === "deep-correct") {
     event.preventDefault();
     deepCall("/brief/correct", { correction: $("#deep-correction").value.trim() });
   } else if (form.id === "deep-fix") {
     event.preventDefault();
     const i = deep.project.inputs || {};
-    deepCall("/inputs", { ...i, problem_statement: $("#fix-problem").value.trim(), expected_outcome: $("#fix-outcome").value.trim(),
+    deepCall("/inputs", { ...i, problem_statement: $("#fix-problem").value.trim(), expected_outcome: $("#fix-outcome") ? $("#fix-outcome").value.trim() : (i.expected_outcome || ""),
       organisation: $("#fix-org").value.trim(), sector: $("#fix-sector").value.trim(), file_ids: [] });
   } else if (form.id === "deep-change-form") {
     event.preventDefault();
