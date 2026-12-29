@@ -104,7 +104,7 @@ export function createViewer(container, { onHover = () => {}, onSelect = () => {
     state.meshes.forEach((mesh) => highlight(mesh, "#000000"));
     if (!show) return;
     // The whole model is never tinted: on a single-piece model the marker shows the spot instead.
-    if (state.hovered && state.hovered !== state.selected && !state.hovered.userData.whole) highlight(state.hovered, "#1d4f7a");
+    if (state.hovered && state.hovered !== state.selected && !state.hovered.userData.whole) highlight(state.hovered, "#0a5c5c");
     if (state.selected && !state.selected.userData.whole) highlight(state.selected, "#b4561b");
   }
 
