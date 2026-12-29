@@ -10,3 +10,19 @@ os.environ["RESUME_INTERRUPTED_JOBS"] = "false"  # tests start the app many time
 # defaults themselves are tested in tests/test_research_section.py.
 os.environ["STUDENT_PICTURE_TOOLS_ENABLED"] = "true"
 os.environ["STUDENT_LESSONS_ENABLED"] = "true"
+
+import pytest
+
+from app.visuals import images as _images
+
+# The real searches, for the tests of the searches themselves.
+REAL_PICTURE_SEARCH = {"openverse": _images.search_openverse, "web": _images.search_web_images}
+
+
+@pytest.fixture(autouse=True)
+def _no_live_picture_search(monkeypatch):
+    """Tests never call the real Openverse or web image search; a test can still replace these."""
+    from app.visuals import images
+
+    monkeypatch.setattr(images, "search_openverse", lambda query, limit=8: [])
+    monkeypatch.setattr(images, "search_web_images", lambda query, limit=8: [])

@@ -77,6 +77,17 @@ def test_point_and_ask_sends_the_view_and_part_name(monkeypatch) -> None:
         assert answer.json()["part_name"] == "Mandible"
         assert seen["task"]["model_part_name"] == "Mandible" and seen["task"]["language"] == "Bengali"
         assert len(seen["images"]) == 1
+        # complete details: what it is, what it does, where it sits, facts
+        assert {"explanation", "function", "location", "facts"} <= set(seen["schema"]["properties"])
+        # a close-up of the spot is sent as a second picture
+        client.post(f"/api/models/{model['id']}/ask", json={"image": snapshot(), "closeup": snapshot()})
+        assert len(seen["images"]) == 2 and seen["task"]["model_part_name"] == ""
+        # the part names in the file and what earlier answers said the model is go along as context
+        client.post(f"/api/models/{model['id']}/ask", json={"image": snapshot(), "model_parts": ["Crankshaft", "Piston"],
+                                                           "model_subject": "a car engine"})
+        assert seen["task"]["part_names_in_file"] == ["Crankshaft", "Piston"]
+        assert seen["task"]["model_subject_so_far"] == "a car engine"
+        assert "model_subject" in seen["schema"]["properties"]
         bad = client.post(f"/api/models/{model['id']}/ask", json={"image": "data:image/png;base64,AAAA"})
         assert bad.status_code == 422
 

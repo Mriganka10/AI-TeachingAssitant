@@ -1220,7 +1220,7 @@ function renderPicture(job, elapsedSeconds) {
   const result = job.result;
   $("#lesson-title").textContent = result?.title || request.prompt || "Your picture";
   $("#lesson-meta").textContent = [
-    request.mode === "motion" ? "AI motion video" : "3D camera tour",
+    request.mode === "motion" ? "Motion video" : "3D camera tour",
     request.language && request.language !== "English" ? request.language : "",
     result?.subject_area || "",
     job.started_at ? formatDate(job.started_at) : "",
@@ -2241,7 +2241,7 @@ function gradeDetails(grade) {
     <div class="grade-points">${points("Strengths", grade.strengths)}${points("To improve", grade.improvements)}</div>
     ${many ? questionBreakdown(grade.questions) : ""}
     ${criteria ? `<ul class="criteria">${criteria}</ul>` : ""}
-    ${grade.transcription ? `<details class="transcript"><summary>Answer as read by AI</summary><pre>${escapeHtml(grade.transcription)}</pre></details>` : ""}`;
+    ${grade.transcription ? `<details class="transcript"><summary>Answer as read from the script</summary><pre>${escapeHtml(grade.transcription)}</pre></details>` : ""}`;
 }
 
 function renderGrading(job, elapsedSeconds) {
@@ -2278,7 +2278,7 @@ function renderGrading(job, elapsedSeconds) {
   if (job.status === "failed") showNotice(job.error || "The answers could not be marked.", "error");
   else if (job.status === "artifact_failed") showNotice(job.error || "The report files could not be made.", "error");
   else if (job.status === "completed" && job.warning) showNotice(job.warning, "warning");
-  else if (job.status === "completed") showNotice("Marking is done. These are AI suggestions: check them before sharing marks.");
+  else if (job.status === "completed") showNotice("Marking is done. These are suggested marks: check them before sharing.");
   else if (job.status === "content_ready") showNotice(`The marks are ready. Making the report files... (${elapsedSeconds}s)`);
   else if (request.scan && !request.page_count) showNotice(`Reading the scanned pages and finding each student's script... (${elapsedSeconds}s)`);
   else showNotice(`Marking ${request.answer_count === 1 ? "1 answer" : `${request.answer_count || ""} answers`}... (${elapsedSeconds}s). You can leave this page; marking continues.`);
@@ -2667,7 +2667,7 @@ $("#assignment-form").onsubmit = async (event) => {
 };
 
 // ---------------------------------------------------------------------------
-// Assignments: students submit; teachers mark with AI, adjust and release
+// Assignments: students submit; teachers get suggested marks, adjust and release
 // ---------------------------------------------------------------------------
 
 function syncSubmissionFiles() {
@@ -2728,7 +2728,7 @@ async function openAssignment(assignmentId) {
     renderStaffAssignment(item);
     const job = item.latest_grading_job;
     if (job && !TERMINAL.includes(job.status)) {
-      setNotice("#assignment-message", "AI is marking the answers. This page updates when it is done.");
+      setNotice("#assignment-message", "Marking the answers. This page updates when it is done.");
       await sleep(3000);
       if (token === state.pollToken) openAssignment(assignmentId);
     }
@@ -2780,7 +2780,7 @@ function renderStaffAssignment(item) {
   $("#assignment-actions").innerHTML = `
     <button class="secondary-button" type="button" data-assignment="accepting">${item.accepting ? "Stop accepting answers" : "Accept answers again"}</button>
     <button class="secondary-button" type="button" data-assignment="release" ${marked ? "" : "disabled"}>${item.grades_released ? "Hide marks from students" : "Release marks to students"}</button>
-    <button class="primary-button inline" type="button" data-assignment="grade" ${item.submissions.length && !running ? "" : "disabled"}>${running ? "Marking..." : marked ? "Mark again with AI" : "Mark all with AI"}</button>`;
+    <button class="primary-button inline" type="button" data-assignment="grade" ${item.submissions.length && !running ? "" : "disabled"}>${running ? "Marking..." : marked ? "Mark again" : "Mark all"}</button>`;
   $("#assignment-missing").textContent = item.not_submitted.length ? `Not submitted yet: ${item.not_submitted.join(", ")}` : "";
   $("#submission-table").innerHTML = item.submissions.length ? item.submissions.map((submission) => {
     const grade = submission.grade;
@@ -2833,7 +2833,7 @@ $("#submission-table").addEventListener("submit", async (event) => {
       body: JSON.stringify({ marks: Number(form.marks.value), feedback: form.feedback.value.trim() }),
     });
     await openAssignment(state.assignment.id);
-    setNotice("#assignment-message", "Marks saved. They are kept even if you mark again with AI.");
+    setNotice("#assignment-message", "Marks saved. They are kept even if you mark again.");
   } catch (error) {
     setNotice("#assignment-message", error.message, "error");
   }
@@ -2927,7 +2927,7 @@ $("#quiz-form").onsubmit = async (event) => {
     }
   } else if (source === "lesson") {
     if (!$("#quiz-lesson").value) {
-      alert("Create a lesson first, or let AI write the questions.");
+      alert("Create a lesson first, or choose \"Write them for me\".");
       return;
     }
     payload.lesson_job_id = $("#quiz-lesson").value;
@@ -3637,10 +3637,10 @@ async function refreshAdmin() {
 // 3D models (Phase 6)
 // ---------------------------------------------------------------------------
 
-const models = { viewer: null, current: null, lastPick: null, module: null };
+const models = { viewer: null, current: null, lastPick: null, module: null, answers: new Map(), asking: 0, subject: "" };
 
 async function viewerModule() {
-  if (!models.module) models.module = await import("/static/viewer3d.js?v=20261215");
+  if (!models.module) models.module = await import("/static/viewer3d.js?v=20261229c");
   return models.module;
 }
 
@@ -3688,9 +3688,11 @@ async function openModel(id) {
   $("#model-viewer-panel").classList.remove("hidden");
   $("#model-title").textContent = model.title;
   $("#model-answer").classList.add("hidden");
+  $("#model-card").classList.add("hidden");
   $("#model-explode").value = 0;
   $("#model-wire").checked = false;
-  setAskMode(false);
+  models.answers = new Map();
+  models.subject = ""; // what the whole model shows, once a confident answer has said so
   const hover = $("#model-hover");
   const { createViewer } = await viewerModule();
   models.viewer = createViewer($("#model-canvas"), {
@@ -3698,7 +3700,7 @@ async function openModel(id) {
       hover.textContent = name;
       hover.classList.toggle("hidden", !(onPart && name));
     },
-    onSelect: (name) => { $("#model-hint").textContent = name ? `Selected: ${name}` : "Part selected."; },
+    onSelect: () => {},
     onPick: (pick) => { models.lastPick = pick; askAboutPart(""); },
   });
   try {
@@ -3711,17 +3713,6 @@ async function openModel(id) {
   $("#model-viewer-panel").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function setAskMode(on) {
-  const toggle = $("#model-ask-toggle");
-  toggle.setAttribute("aria-pressed", on ? "true" : "false");
-  toggle.classList.toggle("active", on);
-  if (models.viewer) models.viewer.setAskMode(on);
-  $("#model-hint").textContent = on ? "Click the spot you want explained." :
-    "Drag to turn · scroll or pinch to zoom · right-drag to move. Click a part to select it.";
-}
-
-$("#model-ask-toggle").onclick = () => setAskMode($("#model-ask-toggle").getAttribute("aria-pressed") !== "true");
-
 document.querySelector(".viewer-toolbar").addEventListener("click", (event) => {
   const action = event.target.closest("[data-model]")?.dataset.model;
   const viewer = models.viewer;
@@ -3731,39 +3722,66 @@ document.querySelector(".viewer-toolbar").addEventListener("click", (event) => {
   if (action === "in") viewer.zoom(0.8);
   if (action === "out") viewer.zoom(1.25);
   if (action === "reset") { viewer.reset(); $("#model-explode").value = 0; }
-  if (action === "isolate" && !viewer.isolate()) $("#model-hint").textContent = "Click a part first, then show it alone.";
+  if (action === "focus" && !viewer.focusSelected()) $("#model-hint").textContent = "Tap a part first, then zoom to it.";
+  if (action === "isolate" && !viewer.isolate()) $("#model-hint").textContent = "Tap a part first, then show it alone.";
   if (action === "all") viewer.showAll();
 });
 $("#model-explode").oninput = (event) => models.viewer && models.viewer.setExplode(Number(event.target.value));
 $("#model-wire").onchange = (event) => models.viewer && models.viewer.setWireframe(event.target.checked);
 
+function showPartAnswer(answer) {
+  const sections = [["What it does", answer.function], ["Where it is", answer.location]]
+    .filter(([, text]) => text && String(text).trim());
+  $("#answer-part").textContent = answer.part_name;
+  $("#answer-text").textContent = answer.explanation;
+  $("#answer-sections").innerHTML = sections.map(([title, text]) =>
+    `<h4>${escapeHtml(title)}</h4><p>${escapeHtml(text)}</p>`).join("");
+  $("#answer-facts").innerHTML = listItems(answer.facts || []);
+  $("#answer-confidence").textContent = answer.confidence === "low" ? "Not sure" : "";
+  $("#card-part").textContent = answer.part_name;
+  $("#card-text").textContent = answer.explanation;
+  $("#model-card").classList.remove("hidden");
+}
+
 async function askAboutPart(question) {
-  if (!models.lastPick || !models.current) return;
-  const panel = $("#model-answer");
-  panel.classList.remove("hidden");
-  $("#answer-part").textContent = "Looking...";
+  const pick = models.lastPick;
+  if (!pick || !models.current) return;
+  const language = $("#model-language").value || "English";
+  // The same part (or the same region of a single-piece model) is explained once per language;
+  // tapping it again shows the saved answer without asking again.
+  const cacheKey = question ? "" : `${models.current}|${pick.key}|${language}`;
+  if (cacheKey && models.answers.has(cacheKey)) {
+    showPartAnswer(models.answers.get(cacheKey));
+    $("#model-answer").classList.remove("hidden");
+    return;
+  }
+  const ticket = ++models.asking; // only the latest tap or zoom updates the panel
+  $("#model-answer").classList.remove("hidden");
+  $("#model-card").classList.remove("hidden");
+  $("#answer-part").textContent = $("#card-part").textContent = pick.partHint || "Looking...";
   $("#answer-text").textContent = "";
+  $("#card-text").textContent = "Finding out what this is...";
+  $("#answer-sections").innerHTML = "";
   $("#answer-facts").innerHTML = "";
   $("#answer-confidence").textContent = "";
   try {
     const answer = await api(`/api/models/${models.current}/ask`, {
       method: "POST",
-      body: JSON.stringify({
-        image: models.lastPick.image,
-        part_hint: models.lastPick.partHint || "",
-        question,
-        language: $("#model-language").value || "English",
-      }),
+      body: JSON.stringify({ image: pick.image, closeup: pick.closeup || "", part_hint: pick.partHint || "",
+        model_parts: models.viewer ? models.viewer.partNames() : [], model_subject: models.subject, question, language }),
     });
-    $("#answer-part").textContent = answer.part_name;
-    $("#answer-text").textContent = answer.explanation;
-    $("#answer-facts").innerHTML = listItems(answer.facts || []);
-    $("#answer-confidence").textContent = answer.confidence === "low" ? "Not sure" : "";
+    if (cacheKey) models.answers.set(cacheKey, answer);
+    if (!models.subject && answer.model_subject && answer.confidence !== "low") models.subject = answer.model_subject;
+    if (ticket === models.asking) showPartAnswer(answer);
   } catch (error) {
-    $("#answer-part").textContent = "Could not explain this spot";
-    $("#answer-text").textContent = error.message;
+    if (ticket !== models.asking) return;
+    $("#answer-part").textContent = $("#card-part").textContent = "Could not explain this spot";
+    $("#answer-text").textContent = $("#card-text").textContent = error.message;
   }
 }
+
+$("#model-card-close").onclick = () => $("#model-card").classList.add("hidden");
+$("#card-more").onclick = () => $("#model-answer").scrollIntoView({ behavior: "smooth", block: "nearest" });
 
 $("#model-question-form").onsubmit = (event) => {
   event.preventDefault();
@@ -3828,23 +3846,6 @@ $("#model-photo-form").onsubmit = async (event) => {
 // Quick Response: a direct answer to a question, with follow-ups (#/quick, #/quick/<id>)
 // ---------------------------------------------------------------------------
 
-const QUICK_EXAMPLES = {
-  student: [
-    "How can Axis Bank grow its NRI banking and design new products for global Indians?",
-    "Explain the time value of money with a simple example",
-    "What is the difference between mitosis and meiosis?",
-  ],
-  researcher: [
-    "What are the main criticisms of the Technology Acceptance Model?",
-    "Which journals publish research on NRI remittance behaviour?",
-    "How do I choose between a fixed-effects and a random-effects model?",
-  ],
-  teacher: [
-    "How do I explain opportunity cost to first-year students?",
-    "What is the difference between NPV and IRR, and when do they disagree?",
-    "Give me three discussion questions on carbon pricing",
-  ],
-};
 const quick = { thread: null };
 
 async function refreshQuick(id) {
@@ -3859,14 +3860,10 @@ async function refreshQuick(id) {
 }
 
 function renderQuickEmpty() {
-  const examples = QUICK_EXAMPLES[isStudent() ? "student" : isResearcher() ? "researcher" : "teacher"];
   $("#quick-question").placeholder = isStudent()
     ? "Ask about any topic, assignment or case you are working on"
     : "Ask about a topic, a concept to explain, or anything you are preparing";
-  $("#quick-conversation").innerHTML = `<div class="quick-empty">
-    <strong>Try a question</strong>
-    <div class="quick-chips">${examples.map((text) => `<button type="button" class="quick-chip" data-quick-ask="${escapeHtml(text)}">${escapeHtml(text)}</button>`).join("")}</div>
-  </div>`;
+  $("#quick-conversation").innerHTML = "";
 }
 
 async function loadQuickThreads() {
@@ -4185,11 +4182,22 @@ async function refreshDeep(id) {
     $("#deep-outcome").placeholder = "e.g. 1. Map the rules 2. Measure the effect on account opening 3. Recommend policy changes";
   }
   try {
-    const files = await api("/api/documents");
-    $("#deep-files").innerHTML = files.length
-      ? files.map((file) => `<label class="check-row"><input type="checkbox" name="deep-file" value="${escapeHtml(file.id)}">
-          <span>${escapeHtml(file.filename)}</span></label>`).join("")
-      : `<p class="empty">No files yet. <button class="text-button" type="button" data-go="${isStudent() ? "knowledge" : "materials"}">Upload some</button> if you have survey results or data.</p>`;
+    const all = await api("/api/documents");
+    // The same file uploaded twice shows once (the newest copy is used).
+    const seen = new Set();
+    const files = all.filter((file) => {
+      const key = (file.filename || "").toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const place = isStudent() ? "knowledge base" : "research files";
+    const go = `<button class="text-button" type="button" data-go="${isStudent() ? "knowledge" : "materials"}">Go to your ${place}</button>`;
+    $("#deep-files").innerHTML = `<p class="field-hint">Want this research to use your own documents, such as survey results, interviews,
+        company data or mentor notes? Add them to your ${place} first. ${go}</p>
+      ${files.length ? `<details class="deep-file-pick"><summary>Choose from your ${place} (${files.length})</summary>
+        ${files.map((file) => `<label class="check-row"><input type="checkbox" name="deep-file" value="${escapeHtml(file.id)}">
+          <span>${escapeHtml(file.filename)}</span></label>`).join("")}</details>` : ""}`;
   } catch (_) {
     $("#deep-files").innerHTML = "";
   }

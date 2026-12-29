@@ -636,6 +636,7 @@ def run_deep_research(db: Session, job: AgentJob) -> None:
         steps.append({"step": step, "status": "running", "at": _now()})
         save()
 
+    project["usage_run"] = 0  # tokens used by this run (see DEEP_RESEARCH_MAX_TOKENS_PER_RUN)
     try:
         files, student_data = _files(db, job, project)
         project["student_data"] = student_data

@@ -1,9 +1,9 @@
 """3D models: upload, view, point at any part and ask what it is; make a model from a photo.
 
 Teachers, researchers and students can upload a 3D model (GLB, binary or ASCII STL, OBJ) and open
-it in the browser viewer (three.js, served from this app). Pointing at a spot sends a picture of
-the current view, with the spot marked, to the vision model, which names the part and explains it
-in the chosen language. "Make 3D from a photo" turns one photo into a textured GLB with Stability
+it in the browser viewer (three.js, served from this app). Tapping a part, or zooming into one,
+sends a picture of the current view, with the spot marked, to the vision model, which names the
+part and gives what it is, what it does, where it sits and a few facts, in the chosen language. "Make 3D from a photo" turns one photo into a textured GLB with Stability
 AI's Stable Fast 3D (needs STABILITY_API_KEY; about 2 credits, roughly USD 0.02, per model).
 
 Models are stored like other uploads (local disk or S3) as SourceDocument rows in the
@@ -195,27 +195,55 @@ def delete_model(model_id: str, request: Request, user: CurrentUser = Depends(cu
 # ---------------------------------------------------------------------------
 
 ASK_SCHEMA = strict_object({
+    "model_subject": STRING,
     "part_name": STRING,
     "explanation": STRING,
+    "function": STRING,
+    "location": STRING,
     "facts": {"type": "array", "items": STRING},
     "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
 })
 
 ASK_SYSTEM = """
-You are a patient teacher looking at a picture of a 3D model in a viewer. A red marker with a white
-ring shows the exact spot the learner is pointing at. Name the part under the marker as a textbook
-would, then explain in plain words what it is and what it does, in 3 to 5 sentences, for the
-learner's level. Add up to four short, accurate facts that help it stick. If the model's own part
-name is given, use it as a hint but trust the picture. If you cannot tell what the spot is, say so
-honestly, give your best guess with confidence "low", and suggest turning the model for a clearer
-view. If the learner asks a question, answer it about this part. Write in the requested language;
-keep standard scientific names (for example Latin anatomical terms) and give them in brackets
-when the language is not English.
+You are a patient teacher looking at a 3D model in a viewer. The model can be anything: a body or
+an organ, an animal or plant, a machine or engine, a vehicle, a building, a molecule or crystal, a
+cell, a landform or map, a sculpture or artefact, a product, a scan of a real object.
+
+The first picture is the current view; a red marker with a white ring shows the exact spot the
+learner tapped or zoomed into. The second picture, when there is one, is a close-up of the area
+around the spot, with a thin red ring round the spot in its centre.
+
+First decide what the whole model shows (model_subject), using the model's title, the part names
+from its file and the pictures. If model_subject_so_far is given, that was decided earlier for this
+same model: keep it unless the pictures clearly show otherwise, so the names stay consistent.
+
+Then name the part or region exactly under the centre of the marker, as a textbook or manual for
+that subject would (for example: the temple, the left atrium, the crankshaft, the rear wing, the
+cornice, a carbon atom, the nucleus, a river delta), not a well-known part nearby. The part name
+from the file, when given, is the name of the piece that was tapped: use it if it fits the
+pictures, as files are often named carelessly. When it is empty, identify the spot from the
+pictures alone. A single-piece model (a scan) has no part names; then name the region under the
+marker.
+
+Give its complete details for the learner's level, in plain words:
+- explanation: what it is, in 2 to 4 sentences;
+- function: what it does or why it matters, in 2 to 3 sentences (for a region of a sculpture or a
+  landform: what it shows or how it formed);
+- location: where it sits in the whole and what it connects to or works with, in 1 to 2 sentences;
+- facts: up to four short, accurate facts that help it stick.
+If you cannot tell what the spot is, say so honestly, give your best guess with confidence "low",
+and suggest turning the model or zooming in for a clearer view. If the learner asks a question,
+answer it about this part in explanation, and keep the other fields short. Write in the requested
+language; keep standard scientific or technical names and give them in brackets when the language
+is not English.
 """
 
 
 class AskRequest(BaseModel):
     image: str = Field(min_length=100, max_length=6_000_000)  # data:image/jpeg;base64,...
+    closeup: str = Field(default="", max_length=3_000_000)  # the area around the marker
+    model_parts: list[str] = Field(default_factory=list, max_length=80)  # part names in the file
+    model_subject: str = Field(default="", max_length=200)  # what earlier answers said the model shows
     part_hint: str = Field(default="", max_length=200)
     question: str = Field(default="", max_length=1000)
     level: str = Field(default="", max_length=200)
@@ -245,21 +273,24 @@ def ask_about_part(model_id: str, body: AskRequest, request: Request,
                    user: CurrentUser = Depends(current_user), db: Session = Depends(get_db)):
     doc = _own_model(db, model_id, user)
     picture = _jpeg(body.image)
+    pictures = [picture] + ([_jpeg(body.closeup)] if len(body.closeup) >= 100 else [])
     task = {
         "model_title": _serialize(doc)["title"],
         "model_part_name": body.part_hint,
+        "part_names_in_file": [name[:80] for name in body.model_parts[:60]],
+        "model_subject_so_far": body.model_subject,
         "learner_question": body.question,
         "learner_level": body.level,
         "language": normalize_language(body.language),
     }
     if is_mock():
-        answer = {"part_name": body.part_hint or "Selected part",
-                  "explanation": "Offline mode: connect the AI service to explain this part.",
-                  "facts": [], "confidence": "low"}
+        answer = {"model_subject": body.model_subject or _serialize(doc)["title"], "part_name": body.part_hint or "Selected part",
+                  "explanation": "Offline mode: the details appear when the server is connected.",
+                  "function": "", "location": "", "facts": [], "confidence": "low"}
     else:
         try:
             answer, _ = structured_call(name="model_part", schema=ASK_SCHEMA, instructions=ASK_SYSTEM,
-                                        task=task, images=[picture], max_output_tokens=2_500)
+                                        task=task, images=pictures, max_output_tokens=3_000)
         except StructuredCallError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
     record_usage(db, user, "model_ask")

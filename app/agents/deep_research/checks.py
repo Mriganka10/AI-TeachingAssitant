@@ -101,14 +101,49 @@ def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").replace("\u00a0", " ")).strip().lower()
 
 
+TRACKING_PARAMS = re.compile(r"^(utm_|gclid$|fbclid$|mc_|ref$|ref_src$|amp$)")
+
+
+def url_key(url: str) -> str:
+    """A web address reduced to what identifies the page: no scheme, "www.", "#anchor", tracking
+    codes or trailing slash, and the host in lower case. "http://www.Example.com/a/?utm_source=x#top"
+    and "https://example.com/a" give the same key."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit
+
+    url = (url or "").strip()
+    if not url:
+        return ""
+    if "://" not in url:
+        url = "https://" + url
+    parts = urlsplit(url)
+    host = parts.netloc.lower().removeprefix("www.").removeprefix("m.")
+    path = parts.path.rstrip("/")
+    query = urlencode(sorted((k, v) for k, v in parse_qsl(parts.query) if not TRACKING_PARAMS.match(k.lower())))
+    return host + path + ("?" + query if query else "")
+
+
 def verify_evidence(items: list[dict], *, pages: dict[str, dict], cited: dict[str, list[str]],
                     files: dict[str, str]) -> tuple[list[dict], list[dict]]:
     """(kept, dropped). An item is kept only if its page was really returned by the search (or it
     comes from a student file). Each kept item records whether its quoted passage was found in
-    what Claude cited from that page (or in the file)."""
+    what Claude cited from that page (or in the file).
+
+    The page is found by its address with small differences allowed (http/https, "www.",
+    anchors, tracking codes, trailing slash). If the address still does not match, the item is
+    kept when its quoted passage is one Claude cited from a page the search returned (that page's
+    address is then used)."""
     kept, dropped = [], []
-    page_urls = {u.rstrip("/"): u for u in pages}
+    by_key: dict[str, str] = {}
+    for real in pages:
+        by_key.setdefault(url_key(real), real)
+    cited_norm = {real: [_normalise(p) for p in passages if p] for real, passages in cited.items()}
+
+    def quoted_on(real: str, quote: str) -> bool:
+        return bool(quote) and any(quote[:120] in p or p[:120] in quote for p in cited_norm.get(real, []))
+
     for item in items:
+        if not isinstance(item, dict):
+            continue
         url = str(item.get("url") or "").strip()
         quote = _normalise(item.get("source_text"))
         if url.startswith("file:"):
@@ -118,14 +153,14 @@ def verify_evidence(items: list[dict], *, pages: dict[str, dict], cited: dict[st
                 continue
             kept.append({**item, "source": "file", "quote_verified": bool(quote) and quote[:200] in text})
             continue
-        real = page_urls.get(url.rstrip("/"))
+        real = pages.get(url) and url or by_key.get(url_key(url))
+        if not real and quote:
+            real = next((page for page in cited_norm if quoted_on(page, quote)), None)
         if not real:
             dropped.append({**item, "drop_reason": "page not among the search results"})
             continue
-        passages = [_normalise(p) for p in cited.get(real, [])]
-        verified = bool(quote) and any(quote[:120] in p or p[:120] in quote for p in passages if p)
-        kept.append({**item, "url": real, "source": "web", "quote_verified": verified,
-                     "page_title": pages[real].get("title", "")})
+        kept.append({**item, "url": real, "source": "web", "quote_verified": quoted_on(real, quote),
+                     "page_title": pages.get(real, {}).get("title", "")})
     return kept, dropped
 
 

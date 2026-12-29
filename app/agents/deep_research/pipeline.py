@@ -12,6 +12,8 @@ small, consistent sample so the whole flow can be tested offline.
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import logging
 import re
 from collections.abc import Callable
@@ -59,6 +61,14 @@ def _usage(project: dict, result: StageResult) -> None:
     usage["output_tokens"] += result.usage.get("output_tokens", 0)
     usage["searches"] += result.searches
     usage["calls"] += 1
+    run = int(project.get("usage_run") or 0) + result.usage.get("input_tokens", 0) + result.usage.get("output_tokens", 0)
+    project["usage_run"] = run
+    cap = settings.deep_research_max_tokens_per_run
+    if cap and run > cap:
+        logger.warning("Deep Research run stopped at %d tokens (limit %d).", run, cap)
+        raise DeepResearchError("This step was stopped because it reached the server's spending limit for one run. "
+                                "The finished steps are saved; please ask your administrator before trying again.",
+                                fallback=False)
 
 
 def audience(project: dict) -> str:
@@ -119,8 +129,12 @@ def plan(project: dict) -> dict:
 # Researcher, analyst, toolmaker, writer, editor, reviewer, reviser
 # ---------------------------------------------------------------------------
 
-def research(project: dict, *, focus: str, files: dict[str, str], max_searches: int) -> dict:
-    """New evidence (verified against what the search returned), not found and conflicts."""
+def research(project: dict, *, focus: str, files: dict[str, str], max_searches: int,
+             keep_raw: dict | None = None) -> dict:
+    """New evidence (verified against what the search returned), not found and conflicts.
+
+    keep_raw: a dict that receives "research_raw" (what the search returned) when the evidence
+    check then fails, so a retry can check it again without searching again."""
     existing = project.get("evidence_log") or []
     next_id = 1 + max((int(item["id"][1:]) for item in existing if re.fullmatch(r"E\d+", item.get("id", ""))),
                       default=0)
@@ -141,13 +155,46 @@ def research(project: dict, *, focus: str, files: dict[str, str], max_searches: 
         item.setdefault("accessed", today())
     # OpenAI does not return the text of the pages it read, so its quotes cannot be checked.
     cited = result.cited if result.engine == "claude" else {}
-    kept, dropped = checks.verify_evidence(items, pages=result.pages, cited=cited, files=files)
+    raw = {"items": items, "pages": result.pages, "cited": cited, "engine": result.engine,
+           "not_found": result.answer.get("not_found") or [], "conflicts": result.answer.get("conflicts") or []}
+    try:
+        return verified(project, raw, files=files, focus=focus)
+    except DeepResearchError:
+        if keep_raw is not None and raw["items"]:
+            keep_raw["research_raw"] = raw
+        raise
+
+
+def verified(project: dict, raw: dict, *, files: dict[str, str], focus: str = "all") -> dict:
+    """Check found evidence against the pages the search returned (see checks.verify_evidence)."""
+    items = raw.get("items") or []
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except ValueError:
+            items = []
+    items = [item for item in items if isinstance(item, dict)]
+    kept, dropped = checks.verify_evidence(items, pages=raw.get("pages") or {}, cited=raw.get("cited") or {},
+                                           files=files)
+    reasons: dict[str, int] = {}
+    for item in dropped:
+        reasons[item.get("drop_reason", "")] = reasons.get(item.get("drop_reason", ""), 0) + 1
+    project["research_check"] = {"focus": focus[:80], "engine": raw.get("engine"), "pages": len(raw.get("pages") or {}),
+                                 "facts": len(items), "kept": len(kept), "dropped": reasons,
+                                 "quotes_matched": sum(1 for item in kept if item.get("quote_verified"))}
+    logger.info("Deep Research evidence check: %s", project["research_check"])
     if dropped:
-        logger.info("Deep Research dropped %d evidence items whose page was not found", len(dropped))
-    if not kept and not existing:
-        raise DeepResearchError("The research found no usable sources for this question. Try wording it differently.")
-    return {"evidence": kept, "dropped": dropped, "not_found": result.answer.get("not_found") or [],
-            "conflicts": result.answer.get("conflicts") or []}
+        logger.warning("Deep Research dropped %d of %d facts (%s); first dropped address: %s", len(dropped), len(items),
+                       reasons, dropped[0].get("url"))
+    if not kept and not (project.get("evidence_log") or []):
+        if not items:
+            message = ("The search found pages but no facts that answer this brief. Try making the main question "
+                       "narrower, or correct the brief.")
+        else:
+            message = "The research found no usable sources for this question. Try wording it differently."
+        raise DeepResearchError(message)
+    return {"evidence": kept, "dropped": dropped, "not_found": raw.get("not_found") or [],
+            "conflicts": raw.get("conflicts") or []}
 
 
 def _evidence_for_prompt(project: dict) -> list[dict]:
@@ -219,7 +266,7 @@ def edit(project: dict, report: dict, *, instruction: str = "none", problems: st
         if instruction != "none" and edited.get("executive_summary"):
             edited["executive_summary"] = edited["executive_summary"].replace("should", "ought to", 1)
         return edited
-    result = _stage("record_report", schemas.REPORT, prompts.EDITOR, task, max_tokens=32_000)
+    result = _stage("record_report", schemas.REPORT, prompts.EDITOR, task, max_tokens=32_000, light=True)
     _usage(project, result)
     return result.answer
 
@@ -233,7 +280,7 @@ def review(project: dict, report: dict, *, checks_to_run: list[str], code_result
     if is_mock():
         return [{"id": c, "answer": "yes", "proof": "Sample review (offline mode)", "problem": "", "fix_step": "none"}
                 for c in asked]
-    result = _stage("record_review", schemas.REVIEW, prompts.REVIEWER, task, max_tokens=8_000)
+    result = _stage("record_review", schemas.REVIEW, prompts.REVIEWER, task, max_tokens=8_000, light=True)
     _usage(project, result)
     return result.answer.get("answers") or []
 
@@ -246,7 +293,7 @@ def revise(project: dict, *, mode: str, request: str = "none", selection: str = 
             "change_log": project.get("change_log") or [], "new_evidence_left": left}
     if is_mock():
         return _mock_revise(mode, request, left)
-    result = _stage("record_revision_plan", schemas.REVISER, prompts.REVISER, task, max_tokens=6_000)
+    result = _stage("record_revision_plan", schemas.REVISER, prompts.REVISER, task, max_tokens=6_000, light=True)
     _usage(project, result)
     return result.answer
 
@@ -274,13 +321,15 @@ def decide(answers: dict[str, dict], checks_to_run: list[str]) -> tuple[str, lis
 
 
 def quality(project: dict, report: dict, *, checks_to_run: list[str], before: dict | None, allowed_parts=(),
-            progress: Progress, fix_loops: int = 2, redraft_resets_before: bool = False) -> tuple[dict, dict]:
+            progress: Progress, fix_loops: int | None = None, redraft_resets_before: bool = False) -> tuple[dict, dict]:
     """(report after any fixes, review {decision, answers, failing}).
 
     `before` is what A17 compares with. For a first report it is the writer's draft (the editor
     may not change facts); after a redraft the new draft becomes `before` when
     redraft_resets_before is set. For a student's change it stays the previous version."""
     plan_ = project.get("plan") or {}
+    limit = max(0, min(2, settings.deep_research_fix_loops))
+    fix_loops = limit if fix_loops is None else min(fix_loops, limit)
     for attempt in range(fix_loops + 1):
         progress("Checking the report")
         code = checks.run(report, evidence_log=project.get("evidence_log") or [], outcomes=plan_.get("outcomes") or [],
@@ -332,24 +381,61 @@ def quality(project: dict, report: dict, *, checks_to_run: list[str], before: di
 # The first report
 # ---------------------------------------------------------------------------
 
+def _resume_key(project: dict, files: dict[str, str]) -> str:
+    """Changes when the brief or the student's files change, so saved steps are not reused then."""
+    text = json.dumps({"brief": brief_of(project), "files": sorted(files)}, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
 def first_report(project: dict, *, files: dict[str, str], progress: Progress) -> dict:
-    """Run research to review. Returns the fields to save."""
-    progress("Searching for sources")
-    found = research(project, focus="all", files=files, max_searches=settings.deep_research_max_searches)
+    """Run research to review. Returns the fields to save.
+
+    Each finished step is kept in project["resume"] (the job saves the project at every progress
+    step), so "Try again" after a failure continues from the step that failed instead of paying
+    for the web search and the drafts again. A changed brief or file list starts afresh."""
+    key = _resume_key(project, files)
+    resume = project.get("resume") if (project.get("resume") or {}).get("key") == key else None
+    resume = resume or {"key": key}
+    project["resume"] = resume
+    found = None
+    if resume.get("research"):
+        progress("Using the sources already found")
+        found = resume["research"]
+    elif resume.get("research_raw"):
+        # A retry after the evidence check failed: check the saved search again before paying for a new one.
+        progress("Checking the sources already found")
+        raw = resume.pop("research_raw")
+        try:
+            found = verified(project, raw, files=files)
+        except DeepResearchError:
+            found = None
+    if found is None:
+        progress("Searching for sources")
+        found = research(project, focus="all", files=files, max_searches=settings.deep_research_max_searches,
+                         keep_raw=resume)
+    resume["research"] = {k: found[k] for k in ("evidence", "not_found", "conflicts")} | {"dropped": found["dropped"][:60]}
     project["evidence_log"] = found["evidence"]
     project["research_not_found"] = found["not_found"]
     project["conflicts"] = found["conflicts"]
-    progress("Analysing the evidence")
-    project["analysis"] = analyse(project)
-    if (project.get("plan") or {}).get("project_type") in ("field_research", "company_data", "build"):
-        progress("Preparing the appendix")
-    project["appendix"] = make_appendix(project)
-    progress("Writing the report")
-    draft = write(project)
-    progress("Editing")
-    edited = edit(project, draft)
-    report, review_ = quality(project, edited, checks_to_run=prompts.ALL_CHECKS, before=draft, progress=progress,
-                              redraft_resets_before=True)
+    if not resume.get("analysis"):
+        progress("Analysing the evidence")
+        resume["analysis"] = analyse(project)
+    project["analysis"] = resume["analysis"]
+    if "appendix" not in resume:
+        if (project.get("plan") or {}).get("project_type") in ("field_research", "company_data", "build"):
+            progress("Preparing the appendix")
+        resume["appendix"] = make_appendix(project)
+    project["appendix"] = resume["appendix"]
+    if not resume.get("draft"):
+        progress("Writing the report")
+        resume["draft"] = write(project)
+    draft = resume["draft"]
+    if not resume.get("edited"):
+        progress("Editing")
+        resume["edited"] = edit(project, draft)
+    report, review_ = quality(project, resume["edited"], checks_to_run=prompts.ALL_CHECKS, before=draft,
+                              progress=progress, redraft_resets_before=True)
+    project.pop("resume", None)
     return {"report": report, "review": review_, "dropped_evidence": len(found["dropped"])}
 
 

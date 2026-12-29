@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import json
 from pathlib import Path
 
 import pytest
@@ -12,6 +14,7 @@ from app.artifacts import sketch_video, video
 from app.core.config import settings
 from app.main import app
 from app.visuals import images
+from tests.conftest import REAL_PICTURE_SEARCH
 from tests.test_student import login, picture_bytes, quick_video  # noqa: F401 - fixture
 
 # ---------------------------------------------------------------------------
@@ -128,6 +131,8 @@ def fake_commons(monkeypatch, *, results=3, fail=False):
                 for n in range(results)]
 
     monkeypatch.setattr(images, "search_commons", search)
+    if fail:
+        monkeypatch.setattr(images, "search_openverse", search)
     monkeypatch.setattr(images, "_get_bytes", lambda url, limit=0: picture_bytes("JPEG"))
 
 
@@ -257,3 +262,64 @@ def test_blocked_downloads_say_so(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(images, "_get_bytes", refused)
     with pytest.raises(picture_finder.PictureSearchError, match="busy"):
         picture_finder.find_pictures("water cycle")
+
+
+class _Reply(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_openverse_keeps_only_licences_that_allow_commercial_use(monkeypatch) -> None:
+    data = {"results": [
+        {"title": "Brain", "url": "https://live.staticflickr.com/1.jpg", "foreign_landing_url": "https://flickr.com/p/1",
+         "creator": "Ann", "license": "by-sa", "license_version": "2.0", "source": "flickr", "width": 1200, "height": 900},
+        {"title": "NC", "url": "https://x/2.jpg", "license": "by-nc", "width": 1200, "height": 900},
+        {"title": "Tiny", "url": "https://x/3.jpg", "license": "cc0", "width": 100, "height": 90},
+        {"title": "PD", "url": "https://x/4.jpg", "license": "pdm", "source": "smithsonian"},
+    ]}
+    sent = []
+    monkeypatch.setattr(images.urllib.request, "urlopen",
+                        lambda request, timeout=0: sent.append(request.full_url) or _Reply(json.dumps(data).encode()))
+    found = REAL_PICTURE_SEARCH["openverse"]("brain")
+    assert [item["title"] for item in found] == ["Brain", "PD"]
+    assert found[0]["credit"] == "Image: Ann, CC BY-SA 2.0, via Flickr (Openverse)"
+    assert "license=cc0%2Cpdm%2Cby%2Cby-sa" in sent[0]
+
+
+def test_web_image_search_runs_only_with_a_key_and_credits_the_website(monkeypatch) -> None:
+    search = REAL_PICTURE_SEARCH["web"]
+    monkeypatch.setattr(settings, "brave_search_api_key", "")
+    assert search("brain") == [] and not images.web_images_enabled()
+    monkeypatch.setattr(settings, "brave_search_api_key", "key")
+    data = {"results": [{"title": "Brain diagram", "url": "https://site.example/page", "source": "site.example",
+                         "thumbnail": {"src": "https://imgs.search.brave.com/t.jpg"},
+                         "properties": {"url": "https://site.example/brain.png", "width": 1600, "height": 1200}}]}
+    headers = []
+    monkeypatch.setattr(images.urllib.request, "urlopen",
+                        lambda request, timeout=0: headers.append(request.headers) or _Reply(json.dumps(data).encode()))
+    found = search("brain")
+    assert found == [{"title": "Brain diagram", "url": "https://site.example/brain.png",
+                      "fallback_url": "https://imgs.search.brave.com/t.jpg", "page": "https://site.example/page",
+                      "credit": "Image: site.example", "source": "web"}]
+    assert headers[0]["X-subscription-token"] == "key"
+
+
+def test_results_from_several_sources_are_mixed(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    fake_commons(monkeypatch, results=1)
+    monkeypatch.setattr(images, "search_openverse", lambda query, limit=8: [
+        {"title": f"OV {n}", "url": f"https://ov.example/{query}/{n}.jpg", "page": "", "credit": "Image: B, CC0, via X (Openverse)",
+         "source": "openverse"} for n in range(3)])
+    found = picture_finder.find_pictures("human brain anatomy")
+    assert len(found) == picture_finder.MAX_RESULTS
+    assert found[0]["credit"].endswith("via Wikimedia Commons")  # Commons first, then the others in turn
+    assert [item["source"] for item in found[1:]] == ["openverse"] * 3
+
+
+def test_a_commons_error_reply_counts_as_unreachable(monkeypatch) -> None:
+    monkeypatch.setattr(images, "_get_json", lambda url: {"error": {"code": "ratelimited", "info": "slow down"}})
+    with pytest.raises(images.SearchUnavailable, match="ratelimited"):
+        images.search_commons("brain")

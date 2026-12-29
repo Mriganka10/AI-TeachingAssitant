@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Assistant by Kairoz Corporation</title>
   <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="stylesheet" href="/static/styles.css?v=20261228-research3">
+  <link rel="stylesheet" href="/static/styles.css?v=20261229-fixes3">
 </head>
 <body>
   <!-- Sign in ---------------------------------------------------------------------------- -->
@@ -32,7 +32,7 @@
         <li><span class="proof-icon">▷</span><div><strong>Explainer video</strong><small>Narrated, step by step</small></div></li>
         <li><span class="proof-icon">✎</span><div><strong>Paper review</strong><small>Report and revised paper</small></div></li>
         <li><span class="proof-icon">◎</span><div><strong>Picture explainer</strong><small>A 3D video tour of any picture</small></div></li>
-        <li><span class="proof-icon">▦</span><div><strong>Classroom tools</strong><small>QR quizzes, AI grading, maths photos</small></div></li>
+        <li><span class="proof-icon">▦</span><div><strong>Classroom tools</strong><small>QR quizzes, answer marking, maths photos</small></div></li>
       </ul>
 
       <p class="auth-footnote">Built for universities, colleges and schools.</p>
@@ -455,7 +455,7 @@
                 <label class="toggle">
                   <input id="review-disclosure" type="checkbox" checked>
                   <span class="switch" aria-hidden="true"></span>
-                  <span><strong>Include an AI-use declaration</strong><small>A short statement you can adapt, as most journals now ask authors to declare AI-assisted writing.</small></span>
+                  <span><strong>Include a disclosure statement</strong><small>A short statement you can adapt, as most journals now ask authors to declare the tools used in writing.</small></span>
                 </label>
                 <label class="field">Style for added references
                   <select id="review-citation-style">
@@ -510,7 +510,7 @@
                       <input id="find-topic" maxlength="200" placeholder="e.g. human brain anatomy · water cycle · parts of a flower" autocomplete="off">
                       <button class="secondary-button" type="button" id="find-button">Find pictures</button>
                     </div>
-                    <small class="field-hint">We search openly licensed pictures on Wikimedia Commons and check each one shows your topic. The picture's credit appears in the video.</small>
+                    <small class="field-hint">We search picture libraries such as Wikimedia Commons and Openverse, and check each picture shows your topic. The picture's credit appears in the video.</small>
                   </label>
                   <p id="find-message" class="fine-print hidden" role="status"></p>
                   <div id="find-results" class="find-results" role="radiogroup" aria-label="Pick a picture"></div>
@@ -551,7 +551,7 @@
                   </label>
                   <label class="mode-card">
                     <input type="radio" name="explain-mode" value="motion">
-                    <span><strong>AI motion video</strong><small>Adds realistic moving 3D shots made by AI, then labels each part on your picture. If they are not available, you get the 3D camera tour instead.</small></span>
+                    <span><strong>Motion video</strong><small>Adds realistic moving 3D shots, then labels each part on your picture. If they are not available, you get the 3D camera tour instead.</small></span>
                   </label>
                 </div>
               </fieldset>
@@ -567,7 +567,7 @@
               <button class="primary-button" type="submit" form="explain-form" id="submit-explain">
                 <span>Make my video</span><span aria-hidden="true">→</span>
               </button>
-              <p class="fine-print">Most videos are ready in 2 to 5 minutes. AI motion videos take longer.</p>
+              <p class="fine-print">Most videos are ready in 2 to 5 minutes. Motion videos take longer.</p>
             </aside>
           </div>
         </section>
@@ -739,7 +739,7 @@
                   <label class="field">Question <textarea id="as-question" maxlength="8000" placeholder="The question exactly as students should see it"></textarea></label>
                   <div class="field-row">
                     <label class="field"><span class="label-line">Model answer <span class="optional">optional, improves marking</span></span><textarea id="as-model" maxlength="8000"></textarea></label>
-                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="as-rubric" maxlength="8000" placeholder="e.g. Definition 2 marks; example 3 marks; diagram 2 marks; conclusion 3 marks"></textarea></label>
+                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; drafted for you if empty</span></span><textarea id="as-rubric" maxlength="8000" placeholder="e.g. Definition 2 marks; example 3 marks; diagram 2 marks; conclusion 3 marks"></textarea></label>
                   </div>
                   <label class="field">Total marks <input id="as-marks" type="number" min="1" max="1000" value="10"></label>
                 </div>
@@ -785,7 +785,7 @@
               <fieldset class="form-card">
                 <legend><b>1</b> Where do the questions come from?</legend>
                 <div class="segmented" role="radiogroup" aria-label="Question source">
-                  <label><input type="radio" name="quiz-source" value="topic" checked><span>AI writes them</span></label>
+                  <label><input type="radio" name="quiz-source" value="topic" checked><span>Write them for me</span></label>
                   <label><input type="radio" name="quiz-source" value="material"><span>From a photo or file</span></label>
                   <label><input type="radio" name="quiz-source" value="lesson"><span>From a lesson</span></label>
                   <label><input type="radio" name="quiz-source" value="manual"><span>I'll type them</span></label>
@@ -795,7 +795,7 @@
                     <input id="quiz-material" type="file" accept="image/*,.pdf,.docx,.txt,.md">
                     <span class="drop-icon" aria-hidden="true">⇪</span>
                     <strong id="quiz-material-label">Photograph a textbook page, or choose a PDF or Word file</strong>
-                    <small>AI asks only about what is in it · up to 20 MB</small>
+                    <small>Questions come only from what is in it · up to 20 MB</small>
                   </label>
                   <label class="field"><span class="label-line">Or one of your uploaded files <span class="optional">optional</span></span>
                     <select id="quiz-document"><option value="">None</option></select></label>
@@ -845,7 +845,7 @@
                 <li><span class="out-icon video">3</span><div><strong>Self-paced or a class game</strong><small>Let students answer at their own pace, or play it on the projector: one question at a time, points for fast right answers, and a podium at the end.</small></div></li>
               </ul>
               <button class="primary-button" type="submit" form="quiz-form" id="submit-quiz"><span>Make the quiz</span><span aria-hidden="true">→</span></button>
-              <p class="fine-print">AI questions take about 20 seconds. Maths shows properly on phones.</p>
+              <p class="fine-print">Questions are ready in about 20 seconds. Maths shows properly on phones.</p>
             </aside>
           </div>
           <div class="panel list-panel"><div class="panel-head"><h3>Your quizzes</h3></div><div id="quiz-list" class="lesson-rows"></div></div>
@@ -902,13 +902,13 @@
           </div>
         </section>
 
-        <!-- AI grading of uploaded answer sheets -->
+        <!-- Grading of uploaded answer sheets -->
         <section class="page hidden" data-page="grade">
           <div class="page-head">
             <div>
-              <span class="overline">AI GRADING</span>
+              <span class="overline">GRADING</span>
               <h2>Grade answers</h2>
-              <p>Mark one question or a whole exam paper. Upload photos of handwritten scripts, scanned PDFs, Word or text files, or one scanned PDF of the whole class. AI suggests marks and feedback against a fixed marking scheme; you check and decide.</p>
+              <p>Mark one question or a whole exam paper. Upload photos of handwritten scripts, scanned PDFs, Word or text files, or one scanned PDF of the whole class. You get suggested marks and feedback against a fixed marking scheme; you check and decide.</p>
             </div>
           </div>
           <div class="create-grid">
@@ -924,7 +924,7 @@
                   <label class="field">Question <textarea id="grade-question" maxlength="8000" placeholder="The question as students saw it"></textarea></label>
                   <div class="field-row">
                     <label class="field"><span class="label-line">Model answer <span class="optional">optional</span></span><textarea id="grade-model" maxlength="8000"></textarea></label>
-                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; AI drafts one if empty</span></span><textarea id="grade-rubric" maxlength="8000" placeholder="e.g. Formula 2 marks; substitution 2 marks; answer with units 1 mark"></textarea></label>
+                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; drafted for you if empty</span></span><textarea id="grade-rubric" maxlength="8000" placeholder="e.g. Formula 2 marks; substitution 2 marks; answer with units 1 mark"></textarea></label>
                   </div>
                   <label class="field">Total marks <input id="grade-marks" type="number" min="1" max="1000" value="10"></label>
                 </div>
@@ -958,7 +958,7 @@
             <aside class="summary-card" aria-label="What you will get">
               <h3>What you will get</h3>
               <ul class="outputs">
-                <li><span class="out-icon slides">✓</span><div><strong>Marks for every student</strong><small>By question and by criterion. Answers it was unsure about are flagged for you.</small></div></li>
+                <li><span class="out-icon slides">✓</span><div><strong>Marks for every student</strong><small>By question and by criterion. Answers that need a closer look are flagged for you.</small></div></li>
                 <li><span class="out-icon review">◎</span><div><strong>Class report</strong><small>Common mistakes, the weakest questions, and what to re-teach next lesson.</small></div></li>
                 <li><span class="out-icon guide">▤</span><div><strong>Feedback sheets</strong><small>Word file with a page of feedback per student, to check and print.</small></div></li>
                 <li><span class="out-icon video">▦</span><div><strong>Marks sheet</strong><small>CSV that opens in Excel or Google Sheets.</small></div></li>
@@ -1116,7 +1116,6 @@
                 </fieldset>
                 <fieldset>
                   <legend><b>2</b> Your data <span class="optional">if available</span></legend>
-                  <p class="field-hint">Survey results, interviews, company data or mentor notes from your <span class="student-only">knowledge base</span><span class="research-only">research files</span>. Remove names, phone numbers and account details first.</p>
                   <div id="deep-files" class="deep-files"></div>
                 </fieldset>
                 <button class="primary-button" type="submit" id="deep-start"><span>Start the research</span><span aria-hidden="true">→</span></button>
@@ -1320,7 +1319,7 @@
             <div>
               <span class="overline">3D MODELS</span>
               <h2>Explore a 3D model</h2>
-              <p>Turn it, zoom in, open it up, and point at any part to have it named and explained.</p>
+              <p>Turn it, open it up, and tap any part, or zoom into it, to see what it is and what it does.</p>
             </div>
           </div>
           <div class="models-grid">
@@ -1353,20 +1352,27 @@
                 <button type="button" data-model="in" aria-label="Zoom in">＋</button>
                 <button type="button" data-model="out" aria-label="Zoom out">－</button>
                 <button type="button" data-model="reset">Reset view</button>
+                <button type="button" data-model="focus">Zoom to part</button>
                 <button type="button" data-model="isolate">Show only this part</button>
                 <button type="button" data-model="all">Show all</button>
                 <label class="inline-check"><input type="checkbox" id="model-wire"> Wireframe</label>
                 <label class="explode">Open up <input type="range" id="model-explode" min="0" max="1" step="0.02" value="0"></label>
-                <button type="button" id="model-ask-toggle" class="ask-toggle" aria-pressed="false">Point and ask</button>
               </div>
               <div class="viewer-stage">
                 <div id="model-canvas" class="model-canvas"></div>
                 <div id="model-hover" class="model-hover hidden" aria-live="polite"></div>
+                <div id="model-card" class="model-card hidden" aria-live="polite">
+                  <button type="button" class="model-card-close" id="model-card-close" aria-label="Close">×</button>
+                  <strong id="card-part"></strong>
+                  <p id="card-text"></p>
+                  <button type="button" class="text-button" id="card-more">All details ↓</button>
+                </div>
               </div>
-              <p class="fine-print" id="model-hint">Drag to turn · scroll or pinch to zoom · right-drag to move. Click a part to select it.</p>
+              <p class="fine-print" id="model-hint">Tap or click a part to see what it is · scroll or pinch to zoom into a part and its details appear · double-tap to fly to it · drag to turn.</p>
               <div class="model-answer hidden" id="model-answer" aria-live="polite">
                 <div class="panel-head"><h3 id="answer-part">Part</h3><span id="answer-confidence" class="score"></span></div>
                 <p id="answer-text"></p>
+                <div id="answer-sections"></div>
                 <ul id="answer-facts"></ul>
                 <form id="model-question-form" class="inline-form">
                   <input id="model-question" maxlength="400" placeholder="Ask about this part, e.g. What happens if it is damaged?">
@@ -1496,6 +1502,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261228-research3"></script>
+  <script src="/static/app.js?v=20261229-fixes3"></script>
 </body>
 </html>

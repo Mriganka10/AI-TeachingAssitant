@@ -129,7 +129,14 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
   step one service cannot do (no credit, rate limit, unreachable) moves to the next. On OpenAI
   the cited pages are still checked against the search results, but the quoted passages cannot
   be matched to the page text, so the reviewer is told to confirm them. The page and the AI use
-  statement name the service that was used. Paper reviews work the same way: Claude checks the
+  statement name the service that was used. On Claude, research runs as short searches (one per
+  part of the brief, `DEEP_RESEARCH_RESEARCH_PIECES`) instead of one long conversation, because
+  search results are billed again at every later step of the same conversation; a last call
+  writes the evidence from the cited notes, copying addresses from the list of pages found.
+  Searching, editing, checks and suggestions use the cheaper `DEEP_RESEARCH_LIGHT_MODEL`; the plan,
+  analysis and report use `DEEP_RESEARCH_MODEL` or `ANTHROPIC_MODEL`. Each finished step is saved,
+  so "Try again" continues from the step that failed instead of searching again, and a run stops
+  at `DEEP_RESEARCH_MAX_TOKENS_PER_RUN`. Paper reviews work the same way: Claude checks the
   claims when its key is set, otherwise OpenAI does. The planner checks the problem against
   the expected outcome and asks up to five questions (the AI-permission question cannot be
   skipped; "no" stops the work); the student confirms a one-page brief; then a researcher, analyst,
@@ -137,7 +144,7 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
   report. Eighteen quality checks follow: A1, A3, A4, A7, A8 and A14 to A17 are done by code (every
   figure must match its source's quoted text, every cited page must be one the search really
   returned, sums are recalculated) and a separate reviewer answers the rest with proof. A report
-  that still fails after two fixes is held until an admin releases it (Admin page). The student
+  that still fails after the automatic fixes (`DEEP_RESEARCH_FIX_LOOPS`, one by default) is held until an admin releases it (Admin page). The student
   then sees the report beside five Set B questions, three to five suggestions and a box for change
   requests in plain words (or a comment on selected text); each change shows before and after and
   is kept as a new version or undone. Finalise runs every check again and exports Word and PDF
@@ -157,10 +164,12 @@ The sign-in page has three choices: **Student**, **Teacher** and **Researcher**.
 
 The picture explainer (`POST /api/agents/image-explainer`), for students and teachers: upload one picture (PNG, JPG
 or WEBP), or choose **Find a picture for me** and type a topic, and ask a question. Find a picture
-searches Wikimedia Commons for openly licensed pictures (public domain, CC0, CC BY, CC BY-SA), has
-the AI check each one really shows the topic, and offers up to four to pick from; the picture's
-credit is shown on every frame of the video and under the labelled picture, as those licences
-require. OpenAI's vision model finds the parts worth explaining and writes the
+searches Wikimedia Commons (photos and SVG diagrams) and Openverse (Flickr, museums, libraries and
+other collections) for openly licensed pictures (public domain, CC0, CC BY, CC BY-SA), and, when
+`BRAVE_SEARCH_API_KEY` is set, the whole web through Brave Image Search (licence unknown; the credit
+names the website). Each candidate is checked to really show the topic, and up to four are offered
+to pick from; the picture's credit is shown on every frame of the video and under the labelled
+picture. OpenAI's vision model finds the parts worth explaining and writes the
 narration; the video then tours the picture in a 3D-style camera: it orbits the picture, flies to
 each part, tilts the view in perspective, dims everything else and names the part. A side panel
 shows short facts and a mini-map. Narration uses the same voice settings as the lesson videos.
@@ -249,7 +258,9 @@ Plain number answers are checked without calling the AI.
 **3D models.** Teachers, researchers and students can upload a `.glb`, `.stl` or `.obj` model (up
 to `MODEL3D_MAX_MB`, 100 MB by default) and look at it in the browser: turn, zoom, part names on
 hover, show one part alone, wireframe, and an "Open up" slider that pulls the parts apart.
-*Point and ask*: click a spot and the AI explains that part, in the chosen language. With
+Tap or click any part to see what it is, what it does, where it sits and a few facts, in the chosen
+language; zoom into a part (scroll or pinch) and its details appear when the zoom stops; double-tap
+flies the camera to a part. Each part is explained once per session, so tapping it again is free. With
 `STABILITY_API_KEY` set, a model can also be made from a photo (Stability AI Stable Fast 3D). Each
 person sees only their own models.
 
