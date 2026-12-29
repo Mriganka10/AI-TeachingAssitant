@@ -1104,3 +1104,31 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .deep-stepper li.now { color: #fff; background: var(--indigo); border-color: var(--indigo); }
 .deep-stepper li.done { color: var(--indigo); border-color: #bcdada; background: var(--indigo-tint); }
 .pill { border-radius: var(--radius-small); font-weight: 600; }
+
+/* Deep Research on the framework: the report as rendered, expected-outcome coverage, tokens and cost */
+.deep-report-html h1 { font-size: 30px; font-stretch: 85%; margin: 0 0 6px; }
+.deep-report-html h2 { margin: 26px 0 8px; padding-top: 14px; border-top: 1px solid var(--rule); font-size: 22px; }
+.deep-report-html h3 { font-size: 17px; }
+.deep-report-html table { width: 100%; margin: 10px 0 16px; border-collapse: collapse; font-size: 14px; }
+.deep-report-html th, .deep-report-html td { padding: 6px 8px; border: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.deep-report-html th { background: var(--desk); font-weight: 600; }
+.deep-report-html blockquote { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--turmeric); background: var(--amber-tint); }
+.deep-report-html a { color: var(--indigo); word-break: break-all; }
+.deep-allowed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 6px 0 2px; font-weight: 600; }
+.deep-outcomes ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.deep-outcomes li { display: grid; gap: 4px; }
+.deep-outcomes li small { color: var(--graphite); }
+.deep-outcomes li.bad small { color: var(--red); }
+.deep-meter { display: block; height: 6px; overflow: hidden; border-radius: 3px; background: var(--desk); }
+.deep-meter i { display: block; height: 100%; background: var(--indigo); }
+.deep-outcomes li.bad .deep-meter i { background: var(--red); }
+.deep-usage table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.deep-usage th, .deep-usage td { padding: 4px 6px; border-bottom: 1px solid var(--rule); text-align: left; }
+.deep-usage td:nth-child(n+3), .deep-usage th:nth-child(n+3) { text-align: right; }
+
+/* Deep Search one-step form: Level, institution and names on one row */
+.field-row-3 { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 980px) { .field-row-3 { grid-template-columns: 1fr; } }
+
+/* One-step report: the points still to check, at the top of the report */
+.deep-report-html blockquote:first-of-type ul { margin: 6px 0 0; padding-left: 20px; }

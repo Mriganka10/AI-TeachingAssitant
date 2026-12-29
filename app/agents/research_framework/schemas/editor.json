@@ -1,0 +1,41 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "editor",
+ "type": "object",
+ "properties": {
+  "edits": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "old_text": {
+      "type": "string"
+     },
+     "new_text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "field",
+     "old_text",
+     "new_text"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "not_found": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ },
+ "required": [
+  "edits",
+  "not_found"
+ ],
+ "additionalProperties": false
+}

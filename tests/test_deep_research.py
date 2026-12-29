@@ -12,6 +12,15 @@ from app.agents.deep_research import checks, claude_api, examples, export, pipel
 from app.core.config import settings
 from app.main import app
 
+
+@pytest.fixture(autouse=True)
+def _earlier_engine(monkeypatch):
+    """These tests cover the earlier engine, which still runs the projects that started on it."""
+    from app.core.config import settings as _settings
+
+    monkeypatch.setattr(_settings, "deep_research_engine", "legacy")
+
+
 PROJECT = {
     "problem_statement": "How can Axis Bank reimagine NRI banking and design new products for global Indians?",
     "expected_outcome": "1. Identify unmet needs 2. Design solutions 3. Assess feasibility",

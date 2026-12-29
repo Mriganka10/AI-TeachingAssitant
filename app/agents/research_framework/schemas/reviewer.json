@@ -1,0 +1,115 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "reviewer",
+ "type": "object",
+ "properties": {
+  "answers": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "answer": {
+      "type": "string",
+      "enum": [
+       "yes",
+       "no",
+       "cannot_tell"
+      ]
+     },
+     "proof": {
+      "type": "string"
+     },
+     "problem": {
+      "type": "string"
+     },
+     "fields": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "fix_step": {
+      "type": "string",
+      "enum": [
+       "",
+       "researcher",
+       "analyst",
+       "writer",
+       "editor"
+      ]
+     }
+    },
+    "required": [
+     "id",
+     "answer",
+     "proof",
+     "problem",
+     "fields",
+     "fix_step"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 1
+  },
+  "outcome_match": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "outcome_id": {
+      "type": "string"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "item": {
+         "type": "string"
+        },
+        "score": {
+         "enum": [
+          0,
+          0.5,
+          1
+         ]
+        },
+        "part": {
+         "type": "string"
+        },
+        "missing": {
+         "type": "string"
+        },
+        "private_data": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "item",
+        "score",
+        "part",
+        "missing",
+        "private_data"
+       ],
+       "additionalProperties": false
+      },
+      "minItems": 1
+     }
+    },
+    "required": [
+     "outcome_id",
+     "items"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "required": [
+  "answers",
+  "outcome_match"
+ ],
+ "additionalProperties": false
+}

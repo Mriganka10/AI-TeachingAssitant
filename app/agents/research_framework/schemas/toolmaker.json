@@ -1,0 +1,47 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "toolmaker",
+ "type": "object",
+ "properties": {
+  "type": {
+   "type": "string",
+   "enum": [
+    "field_research",
+    "company_data",
+    "build"
+   ]
+  },
+  "items": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "links_to": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "name",
+     "content",
+     "links_to"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 1
+  }
+ },
+ "required": [
+  "type",
+  "items"
+ ],
+ "additionalProperties": false
+}

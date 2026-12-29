@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Assistant by Kairoz Corporation</title>
   <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="stylesheet" href="/static/styles.css?v=20261229-look3">
+  <link rel="stylesheet" href="/static/styles.css?v=20261229-fw3">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1135,24 +1135,16 @@
                   <label class="field">Problem statement
                     <textarea id="deep-problem" required minlength="10" maxlength="3000" rows="3" placeholder="e.g. How can Axis Bank reimagine NRI banking and design the next generation of products and services for global Indians?"></textarea>
                   </label>
-                  <label class="field">Expected outcome
-                    <textarea id="deep-outcome" required minlength="5" maxlength="4000" rows="3" placeholder="e.g. 1. Identify unmet customer needs 2. Technology-enabled solutions 3. Regulatory and commercial feasibility"></textarea>
-                  </label>
                   <div class="field-row">
                     <label class="field"><span class="student-only">Organisation</span><span class="research-only">Organisation, market or subject</span><input id="deep-org" required maxlength="200" placeholder="e.g. Axis Bank"></label>
                     <label class="field">Sector<input id="deep-sector" required maxlength="200" placeholder="e.g. Finance"></label>
                   </div>
-                  <div class="field-row">
+                  <div class="field-row field-row-3">
                     <label class="field">Level
                       <select id="deep-level"><option>MBA</option><option>Undergraduate</option><option>Postgraduate</option><option>Doctoral</option><option>Faculty or researcher</option></select>
                     </label>
-                    <label class="field"><span class="label-line">Expert voice <span class="optional">optional</span></span>
-                      <select id="deep-voice"></select>
-                    </label>
-                  </div>
-                  <div class="field-row">
                     <label class="field"><span class="label-line"><span class="student-only">Institute</span><span class="research-only">Institution</span> <span class="optional">optional</span></span><input id="deep-institute" maxlength="200"></label>
-                    <label class="field"><span class="label-line"><span class="student-only">Your name or team name</span><span class="research-only">Author names</span> <span class="optional">optional</span></span><input id="deep-team" maxlength="200" placeholder="e.g. Group 19"></label>
+                    <label class="field"><span class="label-line"><span class="student-only">Your name or team</span><span class="research-only">Author names</span> <span class="optional">optional</span></span><input id="deep-team" maxlength="200" placeholder="e.g. Group 19"></label>
                   </div>
                 </fieldset>
                 <fieldset>
@@ -1160,8 +1152,8 @@
                   <div id="deep-files" class="deep-files"></div>
                 </fieldset>
                 <button class="primary-button" type="submit" id="deep-start"><span>Start the research</span><span aria-hidden="true">→</span></button>
-                <p class="fine-print">First you get up to five questions. Nothing is researched until you confirm the brief.
-                  <span class="research-only">For researchers the report uses the academic order (literature review and method after part 2) unless you choose otherwise.</span></p>
+                <p class="fine-print">The research starts straight away from your problem statement and usually takes 5 to 15 minutes.
+                  The report comes with Word and PDF files. <span id="deep-allowance"></span></p>
               </form>
               <aside class="panel">
                 <div class="panel-title-row"><h3>Your research projects</h3></div>
@@ -1543,6 +1535,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261229-look3"></script>
+  <script src="/static/app.js?v=20261229-fw3"></script>
 </body>
 </html>

@@ -1,0 +1,280 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "analyst",
+ "type": "object",
+ "properties": {
+  "tables": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     },
+     "part": {
+      "type": "integer",
+      "minimum": 3,
+      "maximum": 8
+     },
+     "columns": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 2
+     },
+     "rows": {
+      "type": "array",
+      "items": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      },
+      "minItems": 1
+     }
+    },
+    "required": [
+     "id",
+     "title",
+     "part",
+     "columns",
+     "rows"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "calculations": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "label": {
+      "type": "string"
+     },
+     "formula": {
+      "type": "string"
+     },
+     "inputs": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "value": {
+         "type": "number"
+        },
+        "from": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "name",
+        "from"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "unit": {
+      "type": "string"
+     },
+     "decimals": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "label",
+     "formula",
+     "inputs",
+     "unit",
+     "decimals"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "findings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "rq_id": {
+      "type": "string"
+     },
+     "finding": {
+      "type": "string"
+     },
+     "confidence": {
+      "type": "string",
+      "enum": [
+       "high",
+       "medium",
+       "low"
+      ]
+     },
+     "confidence_reason": {
+      "type": "string"
+     },
+     "evidence_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "rq_id",
+     "finding",
+     "confidence",
+     "confidence_reason",
+     "evidence_ids"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 1
+  },
+  "disagreements": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "point": {
+      "type": "string"
+     },
+     "followed": {
+      "type": "string"
+     },
+     "why": {
+      "type": "string"
+     },
+     "effect_if_other": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "point",
+     "followed",
+     "why",
+     "effect_if_other"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "options": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "idea": {
+      "type": "string"
+     },
+     "delivers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "scores": {
+      "type": "object",
+      "properties": {
+       "value": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+       },
+       "feasibility": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+       },
+       "return_or_impact": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+       }
+      },
+      "required": [
+       "value",
+       "feasibility",
+       "return_or_impact"
+      ],
+      "additionalProperties": false
+     },
+     "reason": {
+      "type": "string"
+     },
+     "must_change_first": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "idea",
+     "delivers",
+     "scores",
+     "reason",
+     "must_change_first"
+    ],
+    "additionalProperties": false
+   },
+   "minItems": 3,
+   "maxItems": 5
+  },
+  "rejected": {
+   "type": "object",
+   "properties": {
+    "idea": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "idea",
+    "reason"
+   ],
+   "additionalProperties": false
+  },
+  "counter_argument": {
+   "type": "string"
+  },
+  "unmet": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "item": {
+      "type": "string"
+     },
+     "where_to_look": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "item",
+     "where_to_look"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "required": [
+  "tables",
+  "calculations",
+  "findings",
+  "disagreements",
+  "options",
+  "rejected",
+  "counter_argument",
+  "unmet"
+ ],
+ "additionalProperties": false
+}

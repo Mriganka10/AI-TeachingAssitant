@@ -1,3 +1,5 @@
+import pytest
+
 """The student and researcher sidebars, the knowledge base, and what each account may open."""
 
 import json
@@ -10,6 +12,15 @@ from fastapi.testclient import TestClient
 from app.agents import quick_answer
 from app.core.config import Settings, settings
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _earlier_engine(monkeypatch):
+    """These tests cover the earlier engine, which still runs the projects that started on it."""
+    from app.core.config import settings as _settings
+
+    monkeypatch.setattr(_settings, "deep_research_engine", "legacy")
+
 
 
 def login(client: TestClient, email: str, portal: str = "student") -> None:
@@ -99,6 +110,7 @@ def test_quick_search_uses_the_persons_own_files(monkeypatch) -> None:
 
     monkeypatch.setattr(settings, "llm_service_mode", "live")
     monkeypatch.setattr(settings, "openai_api_key", "sk-test")
+    monkeypatch.setattr(settings, "quick_answer_verify", False)   # the check is tested in test_quick_answer.py
     monkeypatch.setattr("app.agents.llm.create_openai_client", lambda **kwargs: Client())
     answer, _ = quick_answer.answer_question("What do NRIs complain about?", history=[], role="student",
                                              use_web_search=False,
