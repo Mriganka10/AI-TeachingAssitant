@@ -330,7 +330,7 @@ class AuthService:
             print(f"[professor-ai] OTP for {email}: {code}")
             return False
         message = EmailMessage()
-        message["Subject"] = "Your Research Assistant sign-in code"
+        message["Subject"] = "Your Kairoz Scholar Studio sign-in code"
         message["From"] = settings.smtp_from
         message["To"] = email
         message.set_content(f"Your one-time sign-in code is {code}. It expires shortly.")
@@ -346,9 +346,9 @@ class AuthService:
         if not from_email:
             print(f"[professor-ai] SES OTP delivery is not configured; OTP for {email}: {code}")
             return False
-        subject = "Your Research Assistant sign-in code"
+        subject = "Your Kairoz Scholar Studio sign-in code"
         body = (
-            f"Your Research Assistant OTP is {code}.\n\n"
+            f"Your Kairoz Scholar Studio sign-in code is {code}.\n\n"
             f"It expires in {settings.otp_ttl_minutes} minutes. "
             "If you did not request this code, you can ignore this email."
         )

@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "Research Assistant by Kairoz Corporation"
+    app_name: str = "Kairoz Scholar Studio by Kairoz Corporation"
     environment: str = "local"
     secret_key: str = "local-development-only-change-me"
     database_url: str = "sqlite:///./data/professor_ai.db"
