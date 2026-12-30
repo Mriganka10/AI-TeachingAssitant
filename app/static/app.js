@@ -72,10 +72,17 @@ const PORTAL_TEXT = {
     title: "Welcome, researcher",
     intro: "Sign in with your institutional email to review and revise your papers. We'll send you a one-time code.",
   },
+  admin: {
+    eyebrow: "KAIROZ ADMIN",
+    title: "Admin sign-in",
+    intro: "For the Kairoz team. Only emails on the admin list can sign in here. We'll send you a one-time code.",
+  },
 };
+// /admin-login: the separate sign-in for the Kairoz team (emails in ADMIN_EMAILS only).
+const ADMIN_LOGIN = location.pathname === "/admin-login";
 // Students: Home, My classes, Research (Deep and Quick Search), Knowledge base, Solve maths, 3D models,
 // Account. Explain a picture and My videos are listed but switched off for now.
-const STUDENT_PAGES = ["start", "classes", "class", "join", "assignment", "deep", "quick", "knowledge", "maths", "lesson", "models", "account"];
+const STUDENT_PAGES = ["start", "classes", "class", "join", "assignment", "deep", "quick", "knowledge", "maths", "lesson", "models", "account", "admin"];
 // Teacher and Researcher sign-ins open separate workspaces of one staff account.
 const RESEARCH_PAGES = ["home", "review", "reviews", "materials", "lesson", "join", "deep", "quick", "account", "admin"];
 const TEACHER_ONLY_OUT = ["review", "reviews", "deep", "start", "knowledge"];
@@ -162,11 +169,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // ---------------------------------------------------------------------------
 
 function setAuthMessage(message = "", isError = false) {
+  // A request to join that waits for an admin is news, not an error.
+  if (isError && /request to join has been sent|once a Kairoz admin approves/i.test(message)) isError = false;
   $("#auth-message").textContent = message;
   $("#auth-message").classList.toggle("error", isError);
 }
 
 function currentPortal() {
+  if (ADMIN_LOGIN) return "admin";
   return $('input[name="portal"]:checked')?.value || "teacher";
 }
 
@@ -176,8 +186,12 @@ function applyPortalText() {
   $("#auth-title").textContent = text.title;
   $("#auth-intro").textContent = text.intro;
   const student = currentPortal() === "student";
-  $("#email").placeholder = student ? "you@example.com" : "professor@university.edu";
-  $("#email-label").textContent = student ? "Email address" : "Institutional email";
+  $("#email").placeholder = ADMIN_LOGIN ? "you@kairoz.example" : student ? "you@example.com" : "professor@university.edu";
+  $("#email-label").textContent = ADMIN_LOGIN ? "Kairoz email" : student ? "Email address" : "Institutional email";
+  $(".portal-switch").classList.toggle("hidden", ADMIN_LOGIN);
+  $("#open-register").classList.toggle("hidden", ADMIN_LOGIN);
+  $("#admin-signin-link").classList.toggle("hidden", ADMIN_LOGIN);
+  $("#user-signin-link").classList.toggle("hidden", !ADMIN_LOGIN);
 }
 
 function rememberPortal() {
@@ -200,7 +214,7 @@ $$('input[name="portal"]').forEach((input) => input.addEventListener("change", (
 }));
 
 function showLoginView(message = "") {
-  history.replaceState(null, "", "/login");
+  history.replaceState(null, "", ADMIN_LOGIN ? "/admin-login" : "/login");
   applyPortalText();
   $("#email-register").classList.add("hidden");
   $("#otp-verify").classList.add("hidden");
@@ -291,7 +305,7 @@ $("#otp-verify").onsubmit = async (event) => {
     forgetOtherAccount(user.email);
     const pendingJoin = takePendingJoin(false);
     const landing = pendingJoin ? `join/${pendingJoin}`
-      : user.role === "student" ? "start" : currentPortal() === "researcher" ? "home" : "home";
+      : user.admin ? "admin" : user.role === "student" ? "start" : "home";
     history.replaceState(null, "", `/#/${landing}`);
     // Start from a clean page so nothing from an earlier account stays in memory.
     location.reload();
@@ -338,15 +352,47 @@ async function signOut() {
   try {
     await api("/api/auth/logout", { method: "POST" });
   } finally {
+    const wasAdmin = Boolean(state.me?.admin);
     clearAccountStorage();
     try { sessionStorage.clear(); } catch (_) { /* storage may be blocked */ }
-    location.href = "/login";
+    location.href = wasAdmin ? "/admin-login" : "/login";
   }
 }
 $("#logout").onclick = signOut;
 $("#logout-top").onclick = signOut;
 
 // One staff account, two workspaces: move between them without signing in again.
+// Admins move between all three workspaces (Student runs as a student account in their own workspace).
+async function openWorkspace(target) {
+  if (!target || target === state.portal) return;
+  try {
+    const user = await api("/api/auth/portal", { method: "POST", body: JSON.stringify({ portal: target }) });
+    state.jobs = [];
+    state.documents = [];
+    history.replaceState(null, "", target === "student" ? "/#/start" : "/#/home");
+    showWorkspace(user);
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const choice = event.target.closest("[data-workspace]");
+  if (choice) openWorkspace(choice.dataset.workspace);
+});
+
+function showAdminWorkspaces() {
+  const box = $("#admin-workspaces");
+  if (!box) return;
+  const isAdminSession = Boolean(state.me?.admin);
+  box.classList.toggle("hidden", !isAdminSession);
+  $("#switch-workspace").classList.toggle("hidden-for-admin", isAdminSession);
+  box.querySelectorAll("[data-workspace]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.workspace === state.portal);
+    button.setAttribute("aria-pressed", String(button.dataset.workspace === state.portal));
+  });
+}
+
 $("#switch-workspace").onclick = async () => {
   const target = WORKSPACE[state.portal]?.other;
   if (!target) return;
@@ -417,7 +463,7 @@ function showWorkspace(user) {
   forgetOtherAccount(user.email);
   state.me = user;
   // First the name (asked once), then the privacy notice and, for learners, age / guardian consent.
-  if (user.needs_name) askForName(user);
+  if (user.needs_profile || user.needs_name) askForProfile(user);
   else checkAccount();
   // The name the person gave; until then, a guess from the email.
   const titleName = (user.name || "").trim() || nameFromEmail(user.email);
@@ -428,6 +474,7 @@ function showWorkspace(user) {
   document.body.classList.toggle("role-staff", !isStudent());
   document.body.classList.toggle("portal-teacher", state.portal === "teacher");
   document.body.classList.toggle("portal-researcher", isResearcher());
+  showAdminWorkspaces();
   $("#login").classList.add("hidden");
   $("#workspace").classList.remove("hidden");
   if (isStudent()) {
@@ -451,11 +498,13 @@ function showWorkspace(user) {
   $$(".materials-label").forEach((label) => { label.textContent = isResearcher() ? "Research files" : "Uploaded files"; });
   $("#collection").innerHTML = UPLOAD_KINDS[state.portal]
     .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`).join("");
-  $("#user-name").textContent = generic ? "Professor" : `Prof. ${titleName}`;
+  // Admins (the Kairoz team) are greeted by name, without "Professor".
+  $("#user-name").textContent = user.admin ? titleName : generic ? "Professor" : `Prof. ${titleName}`;
   $("#workspace-scope").textContent = "Private to you";
   $("#user-email").textContent = user.email;
   $("#user-avatar").textContent = titleName.charAt(0) || "P";
-  $("#welcome").textContent = generic ? `${greeting()}, Professor.` : `${greeting()}, Professor ${titleName}.`;
+  $("#welcome").textContent = user.admin ? `${greeting()}, ${titleName}.`
+    : generic ? `${greeting()}, Professor.` : `${greeting()}, Professor ${titleName}.`;
   $("#today-label").textContent = new Date()
     .toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   route();
@@ -3448,35 +3497,95 @@ boot();
 
 state.account = null;
 
-function askForName(user) {
+// Sign-up details, by kind of account (app/core/profile.py). Asked once after sign-in.
+const PROFILE_FIELDS = {
+  staff: [
+    ["department", "Department", "e.g. Commerce and Management", "text"],
+    ["mobile", "Mobile number", "e.g. 98765 43210", "tel"],
+    ["experience", "Years of experience", "e.g. 7", "number"],
+    ["experience_details", "Your experience", "e.g. 7 years teaching corporate finance at an MBA school, and 3 years in banking", "textarea"],
+  ],
+  student: [
+    ["course", "Course", "e.g. MBA", "text"],
+    ["batch", "Batch", "e.g. 2025 to 2027", "text"],
+    ["specialisation", "Specialisation", "e.g. Finance", "text"],
+    ["cgpa", "CGPA (out of 10)", "e.g. 8.2", "number"],
+    ["mobile", "Mobile number", "e.g. 98765 43210", "tel"],
+  ],
+  admin: [],
+};
+
+function profileKind(user) {
+  if (user.admin) return "admin";
+  return isStudentRole(user.role) ? "student" : "staff";
+}
+
+// The form fields for this kind of account, filled with what is saved. prefix keeps ids unique.
+function profileFieldsHtml(user, profile, prefix) {
+  const kind = profileKind(user);
+  const value = (key) => escapeHtml((profile || {})[key] || "");
+  const field = ([key, label, placeholder, type]) => {
+    const optional = kind === "student" && (key === "specialisation" || key === "cgpa");
+    const attrs = type === "number" ? (key === "cgpa" ? 'inputmode="decimal" step="0.01" min="0" max="10"' : 'inputmode="decimal" step="0.5" min="0" max="60"')
+      : type === "tel" ? 'inputmode="tel" autocomplete="tel" maxlength="20"' : 'maxlength="200"';
+    if (type === "textarea") {
+      return `<label class="field profile-wide">${escapeHtml(label)}
+        <textarea id="${prefix}-${key}" data-profile="${key}" rows="3" maxlength="1000" required placeholder="${escapeHtml(placeholder)}">${value(key)}</textarea></label>`;
+    }
+    return `<label class="field"><span class="label-line">${escapeHtml(label)}${optional ? ' <span class="optional">or the other</span>' : ""}</span>
+      <input id="${prefix}-${key}" data-profile="${key}" type="${type}" ${attrs} placeholder="${escapeHtml(placeholder)}" value="${value(key)}" ${optional ? "" : "required"}></label>`;
+  };
+  return `
+    <label class="field">Name<input id="${prefix}-name" data-profile="name" maxlength="80" autocomplete="name" required
+      placeholder="${kind === "student" ? "e.g. Riya Das" : "e.g. Sameer Sharma"}" value="${escapeHtml(user.name || "")}"></label>
+    <label class="field">Email<input value="${escapeHtml(user.email || "")}" disabled aria-readonly="true"></label>
+    <div class="profile-grid">${PROFILE_FIELDS[kind].map(field).join("")}</div>`;
+}
+
+function readProfile(container) {
+  const values = {};
+  container.querySelectorAll("[data-profile]").forEach((input) => { values[input.dataset.profile] = input.value.trim(); });
+  return values;
+}
+
+function askForProfile(user) {
   const dialog = $("#name-dialog");
-  $("#name-why").textContent = isStudentRole(user.role)
-    ? "Your name appears in your greeting, on your classes and to your teachers. You can change it later in Account and privacy."
-    : 'Your name appears in your greeting ("Good morning, Professor ...") and on your classes. You can change it later in Account and privacy.';
-  $("#your-name").placeholder = isStudentRole(user.role) ? "e.g. Riya Das" : "e.g. Sameer Sharma";
-  $("#your-name").value = "";
+  const kind = profileKind(user);
+  $("#name-title").textContent = user.name ? "A few more details" : "Tell us about yourself";
+  $("#name-why").textContent = kind === "admin"
+    ? "Your name appears in your greeting. You can change it later in Account and privacy."
+    : "Asked once, so your teachers and the Kairoz team know who you are. You can change these later in Account and privacy.";
+  $("#profile-fields").innerHTML = profileFieldsHtml(user, state.account?.profile || {}, "signup");
+  if (!state.account?.profile) {
+    api("/api/account").then((account) => {
+      state.account = account;
+      $("#profile-fields").innerHTML = profileFieldsHtml(user, account.profile || {}, "signup");
+    }).catch(() => {});
+  }
   dialog.classList.remove("hidden");
-  setTimeout(() => $("#your-name").focus(), 50);
+  setTimeout(() => dialog.querySelector("input[required]:not([disabled])")?.focus(), 50);
 }
 
 function isStudentRole(role) {
   return (role || "").toLowerCase() === "student";
 }
 
-async function saveName(name) {
-  const saved = await api("/api/account/name", { method: "POST", body: JSON.stringify({ name }) });
-  state.me = { ...state.me, name: saved.name, needs_name: false };
-  return saved.name;
+async function saveProfile(values) {
+  const saved = await api("/api/account/profile", { method: "POST", body: JSON.stringify(values) });
+  state.me = { ...state.me, name: saved.name, needs_name: false, needs_profile: saved.needs_profile,
+    missing_details: saved.missing_details };
+  if (state.account) state.account = { ...state.account, name: saved.name, profile: saved.profile, needs_profile: saved.needs_profile };
+  return saved;
 }
 
 $("#name-form").onsubmit = async (event) => {
   event.preventDefault();
   const error = $("#name-error");
-  const button = event.target.querySelector("button");
+  const button = event.target.querySelector("button[type=submit]");
   error.classList.add("hidden");
   button.disabled = true;
   try {
-    await saveName($("#your-name").value.trim());
+    await saveProfile(readProfile($("#profile-fields")));
     $("#name-dialog").classList.add("hidden");
     showWorkspace(state.me);
   } catch (err) {
@@ -3487,14 +3596,13 @@ $("#name-form").onsubmit = async (event) => {
   }
 };
 
-$("#account-name-form").onsubmit = async (event) => {
+$("#account-profile-form").onsubmit = async (event) => {
   event.preventDefault();
   const note = $("#account-name-note");
   try {
-    const name = await saveName($("#account-name").value.trim());
-    $("#account-name").value = name;
+    await saveProfile(readProfile($("#account-profile-fields")));
     note.className = "fine-print";
-    note.textContent = "Saved. Shown in your greeting and on your classes.";
+    note.textContent = "Saved.";
     showWorkspace(state.me);
   } catch (err) {
     note.className = "fine-print form-error";
@@ -3557,7 +3665,9 @@ async function refreshAccount() {
     return;
   }
   state.account = account;
-  if (document.activeElement !== $("#account-name")) $("#account-name").value = account.name || "";
+  if (!$("#account-profile-form").contains(document.activeElement)) {
+    $("#account-profile-fields").innerHTML = profileFieldsHtml(state.me || account, account.profile || {}, "account");
+  }
   const usage = account.usage || {};
   $("#usage-note").textContent = `Since ${new Date(usage.period_start).toLocaleDateString()}. Shown for your information only; nothing is limited.`;
   $("#usage-list").innerHTML = (usage.items || []).map((item) => `
@@ -3605,7 +3715,216 @@ $("#delete-account").onclick = async () => {
   }
 };
 
+// Admin (admin sign-in only): every account with its details and work, and the service overview.
+const admin = { users: [], query: "", kind: "all", open: "" };
+
+function adminTab() {
+  return $('input[name="admin-tab"]:checked')?.value || "users";
+}
+
+$$('input[name="admin-tab"]').forEach((input) => input.addEventListener("change", () => refreshAdmin()));
+
 async function refreshAdmin() {
+  if (adminTab() === "overview") return refreshAdminOverview();
+  const body = $("#admin-body");
+  try {
+    const data = await api("/api/admin/users");
+    admin.users = data.users;
+    const t = data.totals;
+    body.innerHTML = `
+      ${adminSigninPanel(data.signin, t.waiting)}
+      <div class="counts panel"><div><strong>${t.users}</strong><small>Accounts</small></div>
+        <div><strong>${t.students}</strong><small>Students</small></div>
+        <div><strong>${t.staff}</strong><small>Teachers and researchers</small></div>
+        <div><strong>${t.waiting}</strong><small>Waiting for approval</small></div>
+        <div><strong>${t.switched_off}</strong><small>Switched off</small></div></div>
+      <div class="panel admin-users">
+        <div class="admin-filter">
+          <input id="admin-search" type="search" placeholder="Search by name, email, department, course or mobile" value="${escapeHtml(admin.query)}" aria-label="Search accounts">
+          <select id="admin-kind" aria-label="Kind of account">
+            <option value="all">All accounts</option><option value="student">Students</option><option value="staff">Teachers and researchers</option>
+            <option value="waiting">Waiting for approval</option><option value="incomplete">Details missing</option></select>
+        </div>
+        <div id="admin-user-list"></div>
+      </div>
+      <div id="admin-user-detail"></div>`;
+    $("#admin-kind").value = admin.kind;
+    $("#admin-search").oninput = (event) => { admin.query = event.target.value; renderAdminUsers(); };
+    $("#admin-kind").onchange = (event) => { admin.kind = event.target.value; renderAdminUsers(); };
+    renderAdminUsers();
+    if (admin.open) openAdminUser(admin.open);
+  } catch (error) {
+    body.innerHTML = `<p class="empty">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+// +919876543210 -> +91 98765 43210
+function formatMobile(value) {
+  const m = String(value || "").match(/^\+91(\d{5})(\d{5})$/);
+  return m ? `+91 ${m[1]} ${m[2]}` : String(value || "");
+}
+
+function adminDetails(u) {
+  const p = u.profile || {};
+  if (u.kind === "student") {
+    return [p.course, p.batch, p.specialisation, p.cgpa ? `CGPA ${p.cgpa}` : ""].filter(Boolean).join(", ");
+  }
+  return [p.department, p.experience ? `${p.experience} years` : "", p.experience_details].filter(Boolean).join(", ");
+}
+
+function renderAdminUsers() {
+  const q = admin.query.trim().toLowerCase();
+  const shown = admin.users.filter((u) => {
+    if (admin.kind === "waiting") { if (u.access !== "pending") return false; }
+    else if (admin.kind === "incomplete" ? u.details_complete : admin.kind !== "all" && u.kind !== admin.kind) return false;
+    if (!q) return true;
+    return [u.name, u.email, u.profile?.mobile, ...Object.values(u.profile || {})].join(" ").toLowerCase().includes(q);
+  });
+  const work = (u) => Object.entries(u.work || {}).map(([kind, count]) => `${escapeHtml(kind)} ${count}`).join(", ");
+  $("#admin-user-list").innerHTML = shown.length ? `<table class="simple-table admin-table"><thead><tr>
+      <th>Name</th><th>Kind</th><th>Details</th><th>Mobile</th><th>Last sign-in</th><th>Work</th><th>Status</th></tr></thead><tbody>
+      ${shown.map((u) => `<tr data-admin-user="${escapeHtml(u.id)}" tabindex="0" class="${admin.open === u.id ? "current" : ""}">
+        <td><strong>${escapeHtml(u.name || "No name yet")}</strong><small>${escapeHtml(u.email)}</small></td>
+        <td>${escapeHtml(u.kind === "student" ? "Student" : "Teacher, researcher")}${u.is_admin ? " <em>admin</em>" : ""}</td>
+        <td>${escapeHtml(adminDetails(u)) || (u.details_complete ? "" : '<span class="muted">Not given yet</span>')}</td>
+        <td class="nowrap">${escapeHtml(formatMobile(u.profile?.mobile))}</td>
+        <td>${u.last_sign_in_at ? formatDate(u.last_sign_in_at) : '<span class="muted">Never</span>'}</td>
+        <td>${work(u) || '<span class="muted">None yet</span>'}${u.running ? `<small>${u.running} running</small>` : ""}${u.failed ? `<small class="bad">${u.failed} failed</small>` : ""}</td>
+        <td>${adminAccess(u)}</td></tr>`).join("")}
+      </tbody></table>` : '<p class="empty">No accounts match.</p>';
+}
+
+document.addEventListener("click", (event) => {
+  if (event.target.closest("[data-admin-decide]")) return;
+  const row = event.target.closest("[data-admin-user]");
+  if (row) openAdminUser(row.dataset.adminUser);
+});
+document.addEventListener("keydown", (event) => {
+  const row = event.target.closest?.("[data-admin-user]");
+  if (row && event.key === "Enter") openAdminUser(row.dataset.adminUser);
+});
+
+async function openAdminUser(id) {
+  admin.open = id;
+  const box = $("#admin-user-detail");
+  if (!box) return;
+  $$("[data-admin-user]").forEach((row) => row.classList.toggle("current", row.dataset.adminUser === id));
+  box.innerHTML = '<div class="panel"><p class="empty">Loading...</p></div>';
+  try {
+    const u = await api(`/api/admin/users/${encodeURIComponent(id)}`);
+    const p = u.profile || {};
+    const labels = u.kind === "student"
+      ? [["course", "Course"], ["batch", "Batch"], ["specialisation", "Specialisation"], ["cgpa", "CGPA"], ["mobile", "Mobile"]]
+      : [["department", "Department"], ["experience", "Years of experience"], ["experience_details", "Experience"], ["mobile", "Mobile"]];
+    const today = u.deep_search_today || {};
+    const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
+    box.innerHTML = `<div class="panel admin-user">
+      <div class="admin-user-head"><div><h3>${escapeHtml(u.name || "No name yet")}</h3>
+        <small>${escapeHtml(u.email)}, ${escapeHtml(u.kind_label)}${u.is_admin ? ", admin" : ""}</small></div>
+        ${u.is_admin ? "" : `<button class="${u.is_active ? "danger-button" : "secondary-button"}" type="button" data-admin-active="${u.is_active ? "off" : "on"}">${u.is_active ? "Switch off this account" : "Switch this account on again"}</button>`}</div>
+      <dl class="admin-facts">
+        ${(u.is_admin && !Object.values(p).some(Boolean) ? [] : labels).map(([key, label]) => `<dt>${label}</dt><dd>${escapeHtml(key === "mobile" ? formatMobile(p[key]) : p[key] || "") || '<span class="muted">Not given</span>'}</dd>`).join("")}
+        <dt>Access</dt><dd>${adminAccess(u)}</dd>
+        <dt>Joined</dt><dd>${formatDate(u.joined_at)}</dd>
+        <dt>Last sign-in</dt><dd>${u.last_sign_in_at ? formatDate(u.last_sign_in_at) : "Never"}</dd>
+        <dt>Signed in now</dt><dd>${u.signed_in_sessions ? `Yes (${u.signed_in_sessions})` : "No"}</dd>
+        <dt>Deep Search today</dt><dd>${fmt(today.used)} of ${fmt(today.limit)} tokens</dd>
+      </dl>
+      ${(u.usage_this_month?.items || []).some((item) => item.used) ? `<h4>This month</h4><ul class="usage-list">${u.usage_this_month.items.filter((item) => item.used).map((item) => `<li><span>${escapeHtml(item.label || item.kind)}</span><b>${escapeHtml(String(item.used))}</b></li>`).join("")}</ul>` : ""}
+      <h4>Latest work</h4>
+      ${u.recent_work.length ? `<table class="simple-table"><thead><tr><th>Started</th><th>Tool</th><th>About</th><th>Status</th></tr></thead><tbody>
+        ${u.recent_work.map((w) => `<tr><td>${formatDate(w.started_at)}</td><td>${escapeHtml(w.kind)}</td><td>${escapeHtml(w.subject || "")}</td>
+          <td>${escapeHtml(adminStatus(w))}${w.error ? `<small class="bad">${escapeHtml(w.error)}</small>` : ""}</td></tr>`).join("")}</tbody></table>`
+        : '<p class="empty">No work yet.</p>'}</div>`;
+    const toggle = box.querySelector("[data-admin-active]");
+    if (toggle) toggle.onclick = async () => {
+      const on = toggle.dataset.adminActive === "on";
+      if (!on && !confirm(`Switch off ${u.email}? They will be signed out and cannot sign in until an admin switches the account on again.`)) return;
+      try {
+        await api(`/api/admin/users/${encodeURIComponent(u.id)}/active`, { method: "POST", body: JSON.stringify({ active: on }) });
+        refreshAdmin();
+      } catch (error) {
+        alert(error.message);
+      }
+    };
+  } catch (error) {
+    box.innerHTML = `<div class="panel"><p class="empty">${escapeHtml(error.message)}</p></div>`;
+  }
+}
+
+// Status cell: waiting accounts get Approve and Decline buttons.
+function adminAccess(u) {
+  if (!u.is_active) return '<b class="bad">Switched off</b>';
+  if (u.access === "pending") {
+    return `<b class="waiting">Waiting for approval</b><span class="admin-decide">
+      <button class="primary-button small" type="button" data-admin-decide="approve" data-id="${escapeHtml(u.id)}">Approve</button>
+      <button class="secondary-button small" type="button" data-admin-decide="decline" data-id="${escapeHtml(u.id)}">Decline</button></span>`;
+  }
+  if (u.access === "declined") {
+    return `<b class="bad">Declined</b><span class="admin-decide"><button class="secondary-button small" type="button" data-admin-decide="approve" data-id="${escapeHtml(u.id)}">Approve</button></span>`;
+  }
+  return u.details_complete ? "Active" : "Active, details missing";
+}
+
+const SIGNIN_MODES = [["open", "Open", "Anyone can sign in"], ["approval", "Approval", "New people wait for an admin"],
+  ["closed", "Closed", "Nobody can sign in"]];
+
+// Who can sign in, per kind of user, and for all at once. The Kairoz team can always sign in.
+function adminSigninPanel(modes, waiting) {
+  const row = (kind, label) => `<div class="signin-row"><strong>${label}</strong>
+    <div class="signin-modes" role="radiogroup" aria-label="Sign-in for ${label.toLowerCase()}">
+      ${SIGNIN_MODES.map(([mode, name, hint]) => `<button type="button" class="${modes[kind] === mode ? "active" : ""} mode-${mode}"
+        data-signin-kind="${kind}" data-signin-mode="${mode}" role="radio" aria-checked="${modes[kind] === mode}" title="${hint}">${name}</button>`).join("")}
+    </div></div>`;
+  return `<div class="panel admin-signin"><div class="admin-signin-head"><div><h3>Who can sign in</h3>
+      <p class="field-hint">Open: anyone can sign in. Approval: people who already have access keep it, and new people wait until an admin approves them below. Closed: nobody of that kind can sign in, and anyone signed in is stopped. The Kairoz team can always sign in.</p></div>
+      <div class="signin-all"><span>Set all to</span>${SIGNIN_MODES.map(([mode, name]) => `<button type="button" class="secondary-button small" data-signin-all="${mode}">${name}</button>`).join("")}</div></div>
+    ${row("student", "Students")}${row("teacher", "Teachers")}${row("researcher", "Researchers")}
+    ${waiting ? `<p class="signin-waiting">${waiting === 1 ? "One person is" : `${waiting} people are`} waiting for approval. <button class="text-button" type="button" data-admin-show-waiting>Show them</button></p>` : ""}</div>`;
+}
+
+document.addEventListener("click", async (event) => {
+  const kindButton = event.target.closest("[data-signin-mode]");
+  const allButton = event.target.closest("[data-signin-all]");
+  const decide = event.target.closest("[data-admin-decide]");
+  const showWaiting = event.target.closest("[data-admin-show-waiting]");
+  try {
+    if (kindButton) {
+      const { signinKind, signinMode } = kindButton.dataset;
+      if (signinMode === "closed" && !confirm(`Close sign-in for ${signinKind}s? Anyone of them who is signed in will be stopped at their next step.`)) return;
+      await api("/api/admin/access", { method: "POST", body: JSON.stringify({ [signinKind]: signinMode }) });
+      refreshAdmin();
+    } else if (allButton) {
+      const mode = allButton.dataset.signinAll;
+      if (mode === "closed" && !confirm("Close sign-in for everyone except the Kairoz team?")) return;
+      await api("/api/admin/access", { method: "POST", body: JSON.stringify({ all: mode }) });
+      refreshAdmin();
+    } else if (decide) {
+      event.stopPropagation();
+      await api(`/api/admin/users/${encodeURIComponent(decide.dataset.id)}/access`, { method: "POST",
+        body: JSON.stringify({ decision: decide.dataset.adminDecide }) });
+      refreshAdmin();
+    } else if (showWaiting) {
+      admin.kind = "waiting";
+      renderAdminUsers();
+      $("#admin-kind").value = "waiting";
+    }
+  } catch (error) {
+    alert(error.message);
+  }
+}, true);
+
+function adminStatus(work) {
+  if (work.status === "running") return "Running";
+  if (work.status === "failed" || work.status === "artifact_failed") return "Failed";
+  if (work.kind === "Deep Search" && work.stage) {
+    return { review: "Report ready", final: "Report ready", held: "Waiting for review", researching: "Researching",
+      needs_input: "Needs a clearer problem", failed: "Stopped" }[work.stage] || work.stage;
+  }
+  return "Done";
+}
+
+async function refreshAdminOverview() {
   const body = $("#admin-body");
   try {
     const data = await api("/api/admin/overview");
@@ -3616,9 +3935,9 @@ async function refreshAdmin() {
     body.innerHTML = `
       <div class="counts panel"><div><strong>${data.users}</strong><small>Users</small></div>
         <div><strong>${data.institutions}</strong><small>Institutions</small></div></div>
-      <div class="panel"><h3>Jobs</h3>${rows(data.jobs_7_days, [["type", "Type"], ["status", "Status"], ["count", "Count"]])}</div>
-      <div class="panel"><h3>Use</h3>${rows(data.usage_7_days, [["kind", "Kind"], ["units", "Count"]])}</div>
-      <div class="panel"><h3>Recent failures</h3>${rows(data.recent_failures, [["when", "When"], ["type", "Type"], ["tenant", "Institution"], ["error", "Error"]])}</div>
+      <div class="panel"><h3>Jobs in the last 7 days</h3>${rows(data.jobs_7_days, [["type", "Type"], ["status", "Status"], ["count", "Count"]])}</div>
+      <div class="panel"><h3>Use in the last 7 days</h3>${rows(data.usage_7_days, [["kind", "Kind"], ["units", "Count"]])}</div>
+      <div class="panel"><h3>Recent failures</h3>${rows(data.recent_failures, [["when", "When"], ["type", "Type"], ["tenant", "Workspace"], ["error", "Error"]])}</div>
       <div class="panel"><h3>Research reports waiting for review</h3><div id="admin-held"><p class="empty">Loading...</p></div></div>`;
     const held = await api("/api/deep-research/admin/held").catch(() => []);
     $("#admin-held").innerHTML = held.length

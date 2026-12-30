@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Assistant by Kairoz Corporation</title>
   <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="stylesheet" href="/static/styles.css?v=20261229-fw3">
+  <link rel="stylesheet" href="/static/styles.css?v=20261230-admin4">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -141,6 +141,8 @@
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"></path></svg>
           <span>Your workspace is private: no other account can see your work.</span>
         </div>
+        <a id="admin-signin-link" class="text-button admin-signin-link" href="/admin-login">Kairoz team: admin sign-in</a>
+        <a id="user-signin-link" class="text-button admin-signin-link hidden" href="/login">Not on the Kairoz team? Sign in as a student, teacher or researcher</a>
       </div>
       <p class="legal">By continuing, you agree to the platform terms and privacy policy.</p>
     </div>
@@ -208,6 +210,14 @@
 
       <div class="sidebar-spacer"></div>
 
+      <div id="admin-workspaces" class="admin-workspaces hidden" role="group" aria-label="Workspace">
+        <span>Workspace</span>
+        <div>
+          <button type="button" data-workspace="teacher">Teaching</button>
+          <button type="button" data-workspace="researcher">Research</button>
+          <button type="button" data-workspace="student">Student</button>
+        </div>
+      </div>
       <button id="switch-workspace" class="nav-item switch-button staff-only" type="button">
         <svg class="nav-icon" aria-hidden="true"><use href="#i-swap"/></svg><span id="switch-label">Switch to Research</span>
       </button>
@@ -1091,9 +1101,9 @@
               </div>
             </div>
             <ol class="hero-steps" aria-label="How Deep Search works">
-              <li><b>1</b><div><strong>Describe your project</strong><small>Problem, expected outcome, organisation</small></div></li>
-              <li><b>2</b><div><strong>Answer a few questions</strong><small>Then confirm a one-page brief</small></div></li>
-              <li><b>3</b><div><strong>Review and improve</strong><small>Change it until you are happy, then export</small></div></li>
+              <li><b>1</b><div><strong>Describe your problem</strong><small>The problem statement, organisation and sector</small></div></li>
+              <li><b>2</b><div><strong>We research it</strong><small>Sources found, read and checked for you</small></div></li>
+              <li><b>3</b><div><strong>Get your report</strong><small>With Word and PDF files; ask for changes if you like</small></div></li>
             </ol>
           </div>
           <div class="stats" aria-label="Your overview">
@@ -1121,7 +1131,7 @@
               <div>
                 <span class="overline">RESEARCH</span>
                 <h2>Deep Search</h2>
-                <p>A full research report on your question. You answer a few questions and confirm a one-page brief; the report then comes in twelve parts with checked sources, and you can change it until you are happy.</p>
+                <p>A full research report on your problem statement, in twelve parts with checked sources, ready with Word and PDF files. You can ask for changes afterwards.</p>
               </div>
               <div class="mode-switch" role="group" aria-label="Kind of search">
                 <button type="button" class="selected" aria-pressed="true">Deep Search</button>
@@ -1427,12 +1437,12 @@
             </div>
           </div>
           <div class="panel account-name">
-            <h3>Your name</h3>
-            <form id="account-name-form" class="inline-form">
-              <input id="account-name" maxlength="80" autocomplete="name" placeholder="e.g. Sameer Sharma" aria-label="Your name">
-              <button class="secondary-button" type="submit">Save name</button>
+            <h3>Your details</h3>
+            <form id="account-profile-form" class="profile-form">
+              <div id="account-profile-fields" class="profile-fields"></div>
+              <button class="secondary-button" type="submit">Save details</button>
             </form>
-            <p id="account-name-note" class="fine-print">Shown in your greeting and on your classes.</p>
+            <p id="account-name-note" class="fine-print">Your name is shown in your greeting and on your classes.</p>
           </div>
           <div class="preview-grid">
             <div class="panel">
@@ -1454,7 +1464,11 @@
 
         <!-- Admin -->
         <section class="page hidden" data-page="admin">
-          <div class="page-head"><div><span class="overline">ADMIN</span><h2>Service overview</h2><p>The last 7 days.</p></div></div>
+          <div class="page-head"><div><h2>Admin</h2><p>Every account, its details and its work, and the service overview.</p></div></div>
+          <div class="segmented admin-tabs" role="tablist" aria-label="Admin pages">
+            <label><input type="radio" name="admin-tab" value="users" checked><span>Users</span></label>
+            <label><input type="radio" name="admin-tab" value="overview"><span>Service overview</span></label>
+          </div>
           <div id="admin-body"></div>
         </section>
       </main>
@@ -1463,12 +1477,10 @@
 
   <!-- Privacy notice and (for learners) age / guardian consent, asked once per notice version -->
   <div class="consent-backdrop hidden" id="name-dialog" role="dialog" aria-modal="true" aria-labelledby="name-title">
-    <form class="consent-card" id="name-form">
-      <h2 id="name-title">What should we call you?</h2>
-      <p id="name-why">Your name appears in your greeting and on your classes. You can change it later in Account and privacy.</p>
-      <label class="field">Your name
-        <input id="your-name" maxlength="80" autocomplete="name" placeholder="e.g. Sameer Sharma" required>
-      </label>
+    <form class="consent-card profile-card" id="name-form">
+      <h2 id="name-title">Tell us about yourself</h2>
+      <p id="name-why">Asked once. You can change these later in Account and privacy.</p>
+      <div id="profile-fields" class="profile-fields"></div>
       <p id="name-error" class="form-error hidden" role="alert"></p>
       <button class="primary-button" type="submit"><span>Continue</span><b aria-hidden="true">→</b></button>
     </form>
@@ -1535,6 +1547,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261229-fw3"></script>
+  <script src="/static/app.js?v=20261230-admin4"></script>
 </body>
 </html>

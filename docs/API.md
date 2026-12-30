@@ -454,16 +454,27 @@ note to export `.glb`). Each person sees only their own models (404 for others).
 ```http
 GET  /api/account                   email, role, name, usage this month, consent status, is_admin, privacy contact
 POST /api/account/name              {"name": "Sameer Sharma"} -> {"name", "needs_name": false}
+POST /api/account/profile           sign-up details: {"name", "department", "mobile", "experience"} (teachers and
+                                    researchers; also "experience_details", their experience in words) or
+                                    {"name", "course", "batch", "specialisation", "cgpa", "mobile"}
+                                    (students; specialisation or CGPA) -> {"name", "profile", "needs_profile"}
 POST /api/account/consent           {"privacy_notice": true, "is_adult": false, "guardian_name": "...", "guardian_email": "...", "guardian_agrees": true}
 GET  /api/account/export            ZIP of the person's data (up to MAX_EXPORT_MB)
 POST /api/account/delete            {"confirm": "DELETE"} -> 204, signs out
-GET  /api/admin/overview            ADMIN_EMAILS only (403 otherwise)
+GET  /api/admin/overview            admin sign-in only (portal "admin", ADMIN_EMAILS); 403 otherwise
+GET  /api/admin/users               every account: details, kind, sign-ins, work by tool, running/failed, status
+GET  /api/admin/users/{id}          one account: details, this month's use, Deep Search today, latest work
+POST /api/admin/users/{id}/active   {"active": false} switches an account off (not admin accounts)
+POST /api/admin/users/{id}/access   {"decision": "approve" | "decline"} for an account waiting to join
+GET  /api/admin/access              {"modes": {"student", "teacher", "researcher"}, "default", "waiting"}
+POST /api/admin/access              {"student": "open" | "approval" | "closed", ...} or {"all": "closed"}
+POST /api/auth/portal               {"portal": "teacher" | "researcher"}; admins also "student"
 GET  /privacy                       privacy notice
 GET  /health/ready                  database check
 GET  /metrics                       Prometheus text; needs "Authorization: Bearer <METRICS_TOKEN>" (404 otherwise)
 ```
 
-`/api/auth/verify`, `/api/auth/me` and `/api/auth/portal` also return `name` and `needs_name`
+`/api/auth/request-otp` and `/api/auth/verify` take `"portal": "admin"` for the admin sign-in (403 for emails not on `ADMIN_EMAILS`). `/api/auth/verify`, `/api/auth/me` and `/api/auth/portal` also return `admin`, `needs_profile`, `missing_details`, `name` and `needs_name`
 (true until a name is saved). Names may be in any script; digits, links and symbols are refused
 (422), and a leading Prof., Dr., Mr. or Ms. is removed because greetings add the title. Every
 `/api/...` response that sets no caching of its own is sent with `Cache-Control: no-store`.

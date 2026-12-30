@@ -18,7 +18,7 @@ from app.core.config import settings
 
 from . import allowance, checks
 from .checks import CONFIG
-from .pipeline import Project
+from .pipeline import NeedsPerson, Project
 from .services import LONG_REPLY_TOKENS, ServiceError, TooLong
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ FIX_ROUND_TOKENS = 22_000
 
 class AppProject(Project):
     def __init__(self, services, inputs, student_text="", state=None, *, progress=None, web=None,
-                 allowance_left: int | None = None):
+                 allowance_left: int | None = None, serve_anyway: bool = False):
         super().__init__(services, inputs, student_text=student_text, state=state)
         self.progress = progress or (lambda step: None)
         self.web = web
@@ -48,13 +48,46 @@ class AppProject(Project):
         self.state.setdefault("budget_notes", [])
         # Tokens this user may still spend today (None: no daily limit); counted from this step's start.
         self.allowance_left = allowance_left
+        # One-step projects: a run that has started always ends with a report for the user. A step
+        # that fails twice (review, editing) is skipped and its points listed as open.
+        self.serve_anyway = serve_anyway
         self._spent_before = self._spent()
         self._search_logged = int((self.state.get("search_tokens") or {}).get("tokens") or 0)
+
+    @staticmethod
+    def _fallback(agent: str, values: dict):
+        """What a skipped step returns: no review answers (every point stays open, nothing is
+        fixed), or no edits."""
+        if agent == "reviewer":
+            return {"answers": [{"id": q, "answer": "cannot_tell", "proof": "", "fields": [], "fix_step": "",
+                                 "problem": "The final review could not check this point."}
+                                for q in values.get("questions") or []], "outcome_match": []}
+        if agent == "editor":
+            return {"edits": []}
+        return None
+
+    def _research(self, queries, limit=None):
+        """The framework's research; when nothing usable is found, one broader search follows."""
+        super()._research(queries, limit)
+        if self.state["evidence"] or not self.serve_anyway:
+            return
+        brief, inputs = self.state["brief"], self.state["inputs"]
+        org, sector = inputs.get("organisation", ""), inputs.get("sector", "")
+        broader = [q for q in dict.fromkeys([
+            brief.get("main_question", ""), f"{org} {sector} annual report".strip(),
+            f"{org} latest results news".strip(), f"{sector} industry India outlook".strip(),
+            inputs.get("problem_statement", "")[:200]]) if len(q.split()) >= 2]
+        logger.info("No usable evidence; searching more broadly (%s searches)", len(broader))
+        self._note("The first searches found nothing usable, so broader searches were made.")
+        super()._research(broader[:CONFIG["max_follow_up_searches"] + 2], limit)
 
     def _spent(self) -> int:
         return self.tokens() + sum(int(i.get("tokens") or 0) for i in self.state.get("search_log") or [])
 
     def _check_allowance(self) -> None:
+        # One-step projects are checked before they start, and a started run always finishes.
+        if self.serve_anyway:
+            return
         if self.allowance_left is not None and self._spent() - self._spent_before >= self.allowance_left:
             raise ServiceError(allowance.message(), "daily Deep Search allowance used up during a run")
 
@@ -74,6 +107,21 @@ class AppProject(Project):
         self._check_allowance()
         first = len(self.state["runs"])
         try:
+            return self._ask_with_room(agent, partial, values)
+        except (NeedsPerson, ServiceError) as exc:
+            # One-step projects: a review or editing step that cannot run is skipped (its points
+            # stay open on the report). Planning, research and writing still need to succeed.
+            fallback = self._fallback(agent, values) if self.serve_anyway else None
+            if fallback is None or (isinstance(exc, ServiceError) and "allowance" in str(exc)):
+                raise
+            logger.warning("%s failed (%s); the report is served without this step", agent, exc)
+            self._note(f"The {agent} step could not run; its points are listed as open.")
+            return fallback
+        finally:
+            self._stamp_runs(first)
+
+    def _ask_with_room(self, agent, partial, values):
+        try:
             return super().ask(agent, partial=partial, **values)
         except TooLong as exc:
             # The reply was cut off. Count what it cost, then try once with twice the room.
@@ -88,8 +136,6 @@ class AppProject(Project):
                 return super().ask(agent, partial=partial, **values)
             finally:
                 call_model.max_tokens = normal
-        finally:
-            self._stamp_runs(first)
 
     def _collect(self, queries, limit=None):
         if queries:
@@ -144,8 +190,12 @@ class AppProject(Project):
         budget can pay for it."""
         st = self.state
         self._review(questions, fields)
+        # DEEP_RESEARCH_FIX_ROUNDS (1): automatic fix rounds before the report goes out.
+        rounds = min(CONFIG["max_fix_rounds"], max(0, settings.deep_research_fix_rounds))
         for round_no in range(CONFIG["max_fix_rounds"] + 1):
             decision, failed = checks.decide(st["answers_qa"], round_no, st["waived"])
+            if decision == "fix" and round_no >= rounds:
+                decision = "send_to_person"
             if decision != "fix":
                 break
             if self.run_tokens() + FIX_ROUND_TOKENS > self.budget:

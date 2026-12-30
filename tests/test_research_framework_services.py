@@ -245,7 +245,8 @@ def test_a_fix_round_is_skipped_when_the_budget_cannot_pay_for_it(monkeypatch) -
         return p, p.run()
 
     p, result = run(1_000_000)          # plenty: the fix rounds run, then a person decides
-    assert model.calls.count("reviewer") == 3 and result["status"] == "with_person"
+    # One review, then DEEP_RESEARCH_FIX_ROUNDS (1) fix round with its review; then a person decides.
+    assert model.calls.count("reviewer") == 1 + settings.deep_research_fix_rounds and result["status"] == "with_person"
     tokens_with_fixes = p.tokens()
     model.calls.clear()
     p, result = run(tokens_with_fixes - FIX_ROUND_TOKENS)   # too little for a fix round

@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-Portal = Literal["student", "teacher", "researcher"]
+Portal = Literal["student", "teacher", "researcher", "admin"]
 
 
 class OTPRequest(BaseModel):
@@ -198,9 +198,9 @@ class GradeEdit(BaseModel):
 
 
 class PortalSwitch(BaseModel):
-    """Move a staff session between the Teaching and Research workspaces."""
+    """Move a staff session between the Teaching and Research workspaces (admins: and Student)."""
 
-    portal: Literal["teacher", "researcher"]
+    portal: Literal["teacher", "researcher", "student"]
 
 
 class MathsQuestion(BaseModel):
@@ -218,6 +218,22 @@ class NameUpdate(BaseModel):
     """What the person wants to be called, e.g. "Sameer Sharma"."""
 
     name: str = Field(min_length=1, max_length=80)
+
+
+class ProfileUpdate(BaseModel):
+    """Sign-up details (app/core/profile.py). Teachers and researchers: department, mobile,
+    experience. Students: course, batch, specialisation or CGPA, mobile. Keys for the other kind of
+    account are ignored."""
+
+    name: str = Field(min_length=1, max_length=80)
+    department: str = Field(default="", max_length=200)
+    mobile: str = Field(default="", max_length=30)
+    experience: str = Field(default="", max_length=20)   # years
+    experience_details: str = Field(default="", max_length=1000)
+    course: str = Field(default="", max_length=200)
+    batch: str = Field(default="", max_length=200)
+    specialisation: str = Field(default="", max_length=200)
+    cgpa: str = Field(default="", max_length=10)
 
 
 class PictureSearch(BaseModel):

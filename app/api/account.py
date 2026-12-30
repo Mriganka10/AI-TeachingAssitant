@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
+from app.core import profile as profile_rules
 from app.core.audit import audit
 from app.core.auth import CurrentUser, current_user, is_student
 from app.core.config import settings
@@ -49,7 +50,7 @@ from app.core.models import (
 )
 from app.core.storage import storage
 from app.core.usage import summary
-from app.schemas import NameUpdate
+from app.schemas import NameUpdate, ProfileUpdate
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -72,17 +73,21 @@ def consent_status(db: Session, user: CurrentUser) -> dict:
     return {
         "privacy_version": settings.privacy_notice_version,
         "privacy_accepted": privacy,
-        "needs_age_check": is_student(user.role) and age is None,
+        "needs_age_check": is_student(user.role) and age is None and not user.admin,
         "minor_with_guardian": bool(age and age.details.get("under_18")),
     }
 
 
 @router.get("/api/account")
 def account(user: CurrentUser = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.get(User, user.id)
     return {
         "email": user.email,
         "role": user.role,
         "name": user.name,
+        "profile": profile_rules.public(user.role, row.profile if row else {}, admin=user.admin),
+        "needs_profile": bool(user.missing_details),
+        "missing_details": list(user.missing_details),
         "usage": summary(db, user.tenant_id),
         "consent": consent_status(db, user),
         "is_admin": is_admin(user),
@@ -119,6 +124,27 @@ def set_name(body: NameUpdate, request: Request, user: CurrentUser = Depends(cur
     audit(db, tenant_id=user.tenant_id, actor_email=user.email, event_type="account.name_set",
           status="success", request=request)
     return {"name": name, "needs_name": False}
+
+
+@router.post("/api/account/profile")
+def set_profile(body: ProfileUpdate, request: Request, user: CurrentUser = Depends(current_user),
+                db: Session = Depends(get_db)):
+    """Save the name and sign-up details. Teachers and researchers: department, mobile, experience.
+    Students: course, batch, specialisation or CGPA, mobile. Admin sessions: the name only."""
+    name = clean_name(body.name)
+    details = profile_rules.clean(user.role, body.model_dump(), admin=user.admin)
+    row = db.get(User, user.id)
+    if row is None:  # local mode without sign-in
+        raise HTTPException(status_code=409, detail="Sign in to save your details.")
+    row.full_name = name
+    # Keep details of the other kind of account (an admin who also teaches keeps their department).
+    row.profile = {**(row.profile or {}), **details}
+    db.commit()
+    audit(db, tenant_id=user.tenant_id, actor_email=user.email, event_type="account.profile_set",
+          status="success", request=request, details={"fields": sorted(k for k, v in details.items() if v)})
+    still = profile_rules.missing(row.role, name, row.profile, admin=user.admin)
+    return {"name": name, "profile": profile_rules.public(row.role, row.profile, admin=user.admin),
+            "needs_name": False, "needs_profile": bool(still), "missing_details": still}
 
 
 class ConsentRequest(BaseModel):
@@ -270,8 +296,8 @@ def delete_my_account(body: DeleteRequest, request: Request, user: CurrentUser =
 
 
 def is_admin(user: CurrentUser) -> bool:
-    allowed = {email.strip().lower() for email in settings.admin_emails.split(",") if email.strip()}
-    return user.email.lower() in allowed
+    """Signed in through the admin sign-in, with an email that is still on ADMIN_EMAILS."""
+    return bool(user.admin)
 
 
 @router.get("/health/ready")

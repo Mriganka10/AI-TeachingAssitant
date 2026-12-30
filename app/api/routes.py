@@ -3,6 +3,7 @@ import logging
 import mimetypes
 import re
 import tempfile
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,13 +30,21 @@ from app.agents.revision import build_revision
 from app.artifacts.generator import FIGURES_DIR, create_artifacts, figure_manifest
 from app.artifacts.video import create_teaching_video
 from app.core.audit import audit
-from app.core.auth import CurrentUser, auth_service, current_user, is_student, portal_cookie_name
+from app.core.auth import (
+    STAFF_ROLE,
+    STUDENT_ROLE,
+    CurrentUser,
+    auth_service,
+    current_user,
+    is_student,
+    portal_cookie_name,
+)
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.documents import extract_text
 from app.core.job_queue import enqueue_agent_job
 from app.core.languages import normalize_language
-from app.core.models import AgentJob, Artifact, SourceDocument, new_id
+from app.core.models import AgentJob, Artifact, SourceDocument, User, new_id
 from app.core.storage import checksum, storage
 from app.core.subjects import detect_subject
 from app.core.subjects import guidance as subject_guidance
@@ -207,7 +216,8 @@ def verify_otp(payload: OTPVerify, response: Response, request: Request, db: Ses
         samesite="lax",
         max_age=settings.session_ttl_minutes * 60,
     )
-    portal = "student" if is_student(user.role) else payload.portal
+    # Admins start in the Teaching workspace (they can switch to Research, and open the admin pages).
+    portal = "student" if is_student(user.role) else ("teacher" if payload.portal == "admin" else payload.portal)
     _set_portal_cookie(response, portal)
     audit(
         db,
@@ -218,7 +228,7 @@ def verify_otp(payload: OTPVerify, response: Response, request: Request, db: Ses
         request=request,
         details={"portal": payload.portal},
     )
-    return {"email": user.email, "role": user.role, "portal": portal, "name": user.name, "needs_name": not user.name}
+    return _me(user, portal)
 
 
 @router.post("/auth/logout")
@@ -229,10 +239,16 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     return {"message": "Signed out."}
 
 
+def _me(user: CurrentUser, portal: str | None = None) -> dict:
+    """Who is signed in. needs_profile: sign-up details are still missing (asked once)."""
+    return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": portal or user.portal,
+            "name": user.name, "needs_name": not user.name, "admin": user.admin,
+            "needs_profile": bool(user.missing_details), "missing_details": list(user.missing_details)}
+
+
 @router.get("/auth/me")
 def me(user: CurrentUser = Depends(current_user)):
-    return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": user.portal,
-            "name": user.name, "needs_name": not user.name}
+    return _me(user)
 
 
 @router.post("/auth/portal")
@@ -240,11 +256,20 @@ def switch_portal(
     payload: PortalSwitch,
     response: Response,
     request: Request,
-    user: CurrentUser = Depends(staff_user),
+    user: CurrentUser = Depends(current_user),
     db: Session = Depends(get_db),
 ):
-    """Move this session between the Teaching and Research workspaces (no new sign-in)."""
+    """Move this session between the Teaching and Research workspaces (no new sign-in). Admins can
+    also open the Student workspace, which runs as a student account in their own workspace."""
+    if not user.admin and (is_student(user.role) or payload.portal == "student"):
+        raise HTTPException(status_code=403, detail="Only Kairoz admins can switch to this workspace.")
+    if not user.admin:
+        from app.core import access
+
+        access.check(db, db.get(User, user.id), kind=access.kind_of(user.role, payload.portal))
     _set_portal_cookie(response, payload.portal)
+    role = STUDENT_ROLE if payload.portal == "student" else STAFF_ROLE
+    user = replace(user, role=role, portal=payload.portal) if user.admin else user
     audit(
         db,
         tenant_id=user.tenant_id,
@@ -254,8 +279,7 @@ def switch_portal(
         request=request,
         details={"portal": payload.portal},
     )
-    return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": payload.portal,
-            "name": user.name, "needs_name": not user.name}
+    return _me(user, payload.portal)
 
 
 @router.post("/documents")

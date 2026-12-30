@@ -16,6 +16,7 @@ import copy
 import logging
 import re
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,7 +29,7 @@ from app.agents.deep_research import pipeline, prompts
 from app.agents.deep_research.claude_api import DeepResearchError
 from app.agents.research_framework import allowance, app_engine
 from app.agents.research_framework.pipeline import NeedsPerson
-from app.agents.research_framework.services import ServiceError
+from app.agents.research_framework.services import BUSY, SEARCH_BUSY, ServiceError
 from app.core.audit import audit
 from app.core.auth import CurrentUser, current_user, is_student
 from app.core.config import settings
@@ -133,6 +134,8 @@ def _require_stage(project: dict, *stages: str) -> None:
     if stages and project.get("stage") not in stages:
         raise HTTPException(status_code=409, detail="That is not possible at this stage of the project.")
 
+
+BUSY_MESSAGES = (BUSY, SEARCH_BUSY)
 
 # Steps that call a model (export does not).
 SPENDING = {"plan", "research", "direct", "plan_change", "apply_change", "suggest", "finalise"}
@@ -753,7 +756,17 @@ def run_deep_research(db: Session, job: AgentJob) -> None:
             left = None
             if allowance.limit():
                 left = max(0, allowance.limit() - allowance.used_today(db, tenant_id=job.tenant_id, email=job.created_by))
-            _run_framework(db, job, project, kind, student_data, progress, allowance_left=left)
+            for attempt in (1, 2):
+                try:
+                    _run_framework(db, job, project, kind, student_data, progress, allowance_left=left)
+                    break
+                except ServiceError as exc:
+                    # A busy service (already retried inside the call): one-step projects wait, then
+                    # try the step once more, so the user still gets a report.
+                    if attempt == 2 or not app_engine.is_direct(project) or str(exc) not in BUSY_MESSAGES:
+                        raise
+                    progress("The service is busy, trying again in a moment")
+                    time.sleep(settings.deep_research_busy_retry_seconds)
         elif kind == "plan":
             progress("Reading your question")
             out = pipeline.plan(project)

@@ -38,9 +38,23 @@ def tenant_for_email(email: str) -> str:
 # Sign-in portals and the account role each one uses. Teachers and researchers share one staff
 # account (role "professor"), so a professor can use both assistants with one email. Students
 # get a separate kind of account that only sees the student tools.
-PORTALS = ("student", "teacher", "researcher")
+PORTALS = ("student", "teacher", "researcher", "admin")
 STUDENT_ROLE = "student"
 STAFF_ROLE = "professor"
+# The admin sign-in is a separate portal: only emails in ADMIN_EMAILS can use it. An admin session
+# is a staff session (Teaching and Research workspaces) with the admin pages added.
+ADMIN_PORTAL = "admin"
+
+
+def admin_emails() -> set[str]:
+    """ADMIN_EMAILS: comma-separated, set by the developers in .env (restart the server after a change)."""
+    return {email.strip().lower() for email in (settings.admin_emails or "").split(",") if email.strip()}
+
+
+def check_admin_email(email: str) -> None:
+    if normalize_email(email) not in admin_emails():
+        raise HTTPException(status_code=403, detail="This email is not on the Kairoz admin list. "
+                                                    "Use the Student, Teacher or Researcher sign-in instead.")
 
 
 def role_for_portal(portal: str | None) -> str:
@@ -93,6 +107,8 @@ class CurrentUser:
     # Which workspace a staff session is in: "teacher" or "researcher". Students: "student".
     portal: str = "teacher"
     name: str = ""  # what the person asked to be called ("" until they say)
+    admin: bool = False  # signed in through the admin sign-in, and still on ADMIN_EMAILS
+    missing_details: tuple[str, ...] = ()  # sign-up details still to give (app/core/profile.py)
 
 
 @dataclass(frozen=True)
@@ -107,8 +123,11 @@ class OTPRequestResult:
 class AuthService:
     def request_otp(self, db: Session, email: str, portal: str = "teacher") -> OTPRequestResult:
         email = normalize_email(email)
+        if portal == ADMIN_PORTAL:
+            check_admin_email(email)
         role = role_for_portal(portal)
         self._check_role(db, email, role)
+        self._check_access_before_code(db, email, role, portal)
         if self._ses_enabled and not settings.otp_dev_mode:
             status = self._ses_email_status(db, email)
             if status.upper() != "SUCCESS":
@@ -143,6 +162,7 @@ class AuthService:
         email = normalize_email(email)
         role = role_for_portal(portal)
         self._check_role(db, email, role)
+        self._check_access_before_code(db, email, role, portal)
         current = db.scalar(select(EmailVerification).where(EmailVerification.email == email))
         if current and current.status.upper() in {"SUCCESS", "VERIFIED"}:
             self._ensure_user(db, email, role)
@@ -174,6 +194,8 @@ class AuthService:
         self, db: Session, email: str, code: str, portal: str = "teacher"
     ) -> tuple[CurrentUser, str]:
         email = normalize_email(email)
+        if portal == ADMIN_PORTAL:
+            check_admin_email(email)
         role = role_for_portal(portal)
         self._check_role(db, email, role)
         challenge = db.scalar(
@@ -191,13 +213,23 @@ class AuthService:
         challenge.consumed_at = now
         user = db.scalar(select(User).where(User.email == email))
         if not user:
-            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role))
+            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role), access="pending")
             db.add(user)
             db.flush()
         elif user.last_login_at is None and is_student(user.role) != is_student(role):
             # Created by the verification step but never used: the first sign-in picks its kind.
             user.role = role
             user.tenant_id = tenant_for_user(email, role)
+        from app.core import access
+
+        if portal == ADMIN_PORTAL or access.is_team(email):
+            user.access = "approved"   # the Kairoz team never waits
+        else:
+            try:   # a new account waits for an admin unless its kind is open (see app/core/access.py)
+                access.check(db, user, kind=access.kind_of(role, portal), signing_in=True)
+            except HTTPException:
+                db.commit()   # keep the code used and the request to join
+                raise
         user.last_login_at = now
         token = secrets.token_urlsafe(48)
         db.add(
@@ -205,13 +237,17 @@ class AuthService:
                 session_hash=secret_hash(token),
                 user_id=user.id,
                 expires_at=now + timedelta(minutes=settings.session_ttl_minutes),
+                is_admin=portal == ADMIN_PORTAL,
             )
         )
         db.commit()
+        from app.core.profile import missing
         from app.core.workspaces import ensure_own_workspace
 
         ensure_own_workspace(db, user)
-        return CurrentUser(user.id, user.email, user.tenant_id, user.role, name=user.full_name or ""), token
+        admin = portal == ADMIN_PORTAL
+        return CurrentUser(user.id, user.email, user.tenant_id, user.role, name=user.full_name or "", admin=admin,
+                           missing_details=tuple(missing(user.role, user.full_name, user.profile, admin=admin))), token
 
     def logout(self, db: Session, token: str | None) -> None:
         if not token:
@@ -357,10 +393,35 @@ class AuthService:
             )
         db.commit()
 
+    @staticmethod
+    def _check_access_before_code(db: Session, email: str, role: str, portal: str) -> None:
+        """No sign-in code for a kind that is closed, or for an account that is switched off,
+        declined or still waiting. A new email gets its code: it asks to join (or, when its kind is
+        open, joins) once the code has proved the email is theirs."""
+        if portal == ADMIN_PORTAL:
+            return
+        from app.core import access
+
+        if access.is_team(email):
+            return
+        kind = access.kind_of(role, portal)
+        mode = access.modes(db)[kind]
+        if mode == "closed":
+            raise HTTPException(status_code=403, detail=access.closed_message(kind))
+        user = db.scalar(select(User).where(User.email == email))
+        if user is None:
+            return
+        if not user.is_active:
+            raise HTTPException(status_code=403, detail=access.SWITCHED_OFF)
+        if user.access == "declined":
+            raise HTTPException(status_code=403, detail=access.DECLINED)
+        if user.access == "pending" and mode != "open":
+            raise HTTPException(status_code=403, detail=access.WAITING)
+
     def _ensure_user(self, db: Session, email: str, role: str = STAFF_ROLE) -> User:
         user = db.scalar(select(User).where(User.email == email))
         if not user:
-            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role))
+            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role), access="pending")
             db.add(user)
             db.commit()
         return user
@@ -420,5 +481,20 @@ def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> C
     from app.core.workspaces import ensure_own_workspace
 
     user = ensure_own_workspace(db, row.User)
+    # Admin rights need both: an admin sign-in, and the email still on ADMIN_EMAILS (so removing an
+    # email from the list takes the rights away at the next request).
+    admin = bool(row.AuthSession.is_admin) and user.email.lower() in admin_emails()
     portal = "student" if is_student(user.role) else staff_portal(request)
-    return CurrentUser(user.id, user.email, user.tenant_id, user.role, portal, user.full_name or "")
+    role = user.role
+    if admin and (request.cookies.get(portal_cookie_name()) or "").strip().lower() == "student":
+        # An admin looking at the student workspace: their requests run as a student account, in
+        # their own private workspace, so every student tool works for them as for a student.
+        portal, role = "student", STUDENT_ROLE
+    if not admin:
+        from app.core import access
+
+        access.check(db, user, kind=access.kind_of(user.role, portal))   # closed kinds, switched off, waiting
+    from app.core.profile import missing
+
+    return CurrentUser(user.id, user.email, user.tenant_id, role, portal, user.full_name or "", admin=admin,
+                       missing_details=tuple(missing(role, user.full_name, user.profile, admin=admin)))

@@ -10,6 +10,9 @@ os.environ["RESUME_INTERRUPTED_JOBS"] = "false"  # tests start the app many time
 # defaults themselves are tested in tests/test_research_section.py.
 os.environ["STUDENT_PICTURE_TOOLS_ENABLED"] = "true"
 os.environ["STUDENT_LESSONS_ENABLED"] = "true"
+# Anyone may sign in during tests; the approval and closed modes are tested in
+# tests/test_signin_access.py.
+os.environ["SIGNIN_ACCESS_DEFAULT"] = "open"
 
 import pytest
 

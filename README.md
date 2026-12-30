@@ -299,8 +299,30 @@ agreement. The notice is a template: have it reviewed by a lawyer before launch.
 is recorded as the student's declaration, not verified with the parent.
 
 Operations: `/health/ready` checks the database, `/metrics` serves Prometheus metrics behind
-`METRICS_TOKEN`, an *Admin* page (for `ADMIN_EMAILS`) shows users, jobs, failures and use, and
-`SENTRY_DSN` turns on error reporting.
+`METRICS_TOKEN`, and `SENTRY_DSN` turns on error reporting.
+
+Sign-up details are asked once after sign-in (`app/core/profile.py`): teachers and researchers give
+their name, department, mobile number, years of experience and their experience in their own words;
+students their name, course, batch, specialisation or CGPA, and mobile number. The email is the
+sign-in email.
+
+Who can sign in is set by admins on the Admin page, separately for students, teachers and
+researchers or for all at once (`app/core/access.py`): *open* (anyone), *approval* (new people ask
+to join and wait until an admin approves them; accounts with access keep it) or *closed* (nobody of
+that kind, and signed-in sessions stop at their next request). Until an admin chooses,
+`SIGNIN_ACCESS_DEFAULT` applies (approval). The Kairoz team (`ADMIN_EMAILS`) can always sign in.
+
+The Kairoz team signs in at `/admin-login`, which only accepts emails in `ADMIN_EMAILS` (set in
+`.env`; restart after a change). An admin session has every tool (Teaching, Research and Student
+workspaces; the Student one runs as a student account in the admin's own workspace) and the *Admin* page: every account with its details, sign-ins, work and its status (Users), an
+account can be switched off and on again, and the service overview (jobs, failures, use, reports
+waiting). Being on the list is not enough on its own: the rights come with the admin sign-in.
+
+Results always arrive: a Deep Search that has started always finishes (the daily allowance is
+checked before it starts), an unclear problem statement is researched on its most reasonable
+reading, a search that finds nothing is followed by broader searches, a review or editing step that
+cannot run is skipped with its points listed on the report, and a busy service is tried again once.
+Quick Search answers with Claude when OpenAI is not set up or fails.
 
 Phones must be able to reach the app for quizzes and class links: set `PUBLIC_APP_URL` (see
 `.env.example`).

@@ -65,10 +65,19 @@ def test_no_word_limit_reaches_the_writer() -> None:
     assert seen["limit"].startswith("Word limit: No word limit")
 
 
-def test_an_unclear_problem_asks_to_fix_it_then_runs() -> None:
+def test_an_unclear_problem_is_researched_on_its_most_reasonable_reading() -> None:
     with TestClient(app) as client:
         login(client, unique("direct.unclear"))
         pid = client.post("/api/deep-research", json={**MAHINDRA, "problem_statement": "Grow the business"}).json()["id"]
+        project = client.get(f"/api/deep-research/{pid}").json()
+        assert project["stage"] == "review" and project["report_html"]
+        assert project["usage"]["agents"]["planner"]["calls"] == 2      # asked once more, then went ahead
+
+
+def test_a_statement_with_nothing_to_research_asks_to_fix_it_then_runs() -> None:
+    with TestClient(app) as client:
+        login(client, unique("direct.empty"))
+        pid = client.post("/api/deep-research", json={**MAHINDRA, "problem_statement": "1234 5678 9012 3456 ????"}).json()["id"]
         project = client.get(f"/api/deep-research/{pid}").json()
         assert project["stage"] == "needs_input" and project["plan"]["input_issues"]
         fixed = client.post(f"/api/deep-research/{pid}/inputs", json={**MAHINDRA, "file_ids": []})
@@ -113,16 +122,16 @@ def test_the_daily_allowance_stops_new_work_and_resets_at_midnight_india_time(mo
         assert "midnight" in refused.json()["detail"]
         change = client.post(f"/api/deep-research/{first['id']}/changes", json={"request": "Shorten the context part."})
         assert change.status_code == 429
-        # A run that reaches the limit part-way stops at its next step.
-        monkeypatch.setattr(settings, "deep_research_daily_tokens_per_user", used["used"] + 20_000)
+        # A run that reaches the limit part-way still finishes: the user gets the report.
         other = TestClient(app)
         with other:
             login(other, unique("direct.allowance.two"))
             monkeypatch.setattr(settings, "deep_research_daily_tokens_per_user", 20_000)
             pid = other.post("/api/deep-research", json=MAHINDRA).json()["id"]
-            stopped = other.get(f"/api/deep-research/{pid}").json()
-            assert stopped["stage"] == "failed" and "today's Deep Search allowance" in stopped["error"]
-            assert 20_000 <= other.get("/api/deep-research/allowance").json()["used"] < 20_000 + 40_000
+            finished = other.get(f"/api/deep-research/{pid}").json()
+            assert finished["stage"] == "review" and finished["artifacts"], finished["error"]
+            assert other.get("/api/deep-research/allowance").json()["left"] == 0
+            assert other.post("/api/deep-research", json=MAHINDRA).status_code == 429   # then new work waits
 
 
 def test_the_day_starts_at_midnight_india_time() -> None:

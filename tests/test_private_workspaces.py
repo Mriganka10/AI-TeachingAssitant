@@ -159,8 +159,9 @@ def test_the_page_asks_for_the_name_and_clears_the_last_account() -> None:
 
     page = Path("app/static/index.html").read_text(encoding="utf-8")
     script = Path("app/static/app.js").read_text(encoding="utf-8")
-    assert 'id="name-dialog"' in page and 'id="account-name-form"' in page and 'id="student-welcome"' in page
-    assert "function askForName" in script and "/api/account/name" in script
+    # The name is now asked with the other sign-up details (tests/test_profiles_and_admin.py).
+    assert 'id="name-dialog"' in page and 'id="account-profile-form"' in page and 'id="student-welcome"' in page
+    assert "function askForProfile" in script and "/api/account/profile" in script
     assert "function forgetOtherAccount" in script and "location.reload()" in script
     assert "Private to your institution" not in script and "Private to your institution" not in page
     assert Quiz  # imported for the listing helper
