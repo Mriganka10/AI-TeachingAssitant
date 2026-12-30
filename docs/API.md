@@ -19,7 +19,7 @@ GET /health
 ```
 
 ```json
-{"status":"ok","service":"Research Assistant by Kairoz Corporation"}
+{"status":"ok","service":"Kairoz Scholar Studio by Kairoz Corporation"}
 ```
 
 ## Authentication

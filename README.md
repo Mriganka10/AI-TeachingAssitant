@@ -1,4 +1,6 @@
-# Research Assistant by Kairoz Corporation
+# Kairoz Scholar Studio by Kairoz Corporation
+
+Your AI workspace for learning, teaching and research.
 
 (Formerly "Professor AI Workspace".)
 

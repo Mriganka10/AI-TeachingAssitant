@@ -72,13 +72,13 @@ def decision_email(status: str, name: str, sign_in_url: str) -> tuple[str, str] 
     """(subject, body) of the email a user gets when an admin approves or rejects them."""
     hello = f"Hello {name.split()[0]}," if (name or "").strip() else "Hello,"
     if status == "approved":
-        body = (f"{hello}\n\nA Kairoz admin has approved your request. You can now sign in and use the "
-                f"Research Assistant:\n\n{sign_in_url}\n\nSign in with this email address; we will send you a "
+        body = (f"{hello}\n\nA Kairoz admin has approved your request. You can now sign in and use "
+                f"Kairoz Scholar Studio:\n\n{sign_in_url}\n\nSign in with this email address; we will send you a "
                 "one-time code.\n\nKairoz Corporation")
-        return "Your Research Assistant access is approved", body
+        return "Your Kairoz Scholar Studio access is approved", body
     if status == "rejected":
-        body = (f"{hello}\n\nA Kairoz admin has looked at your request to use the Research Assistant and "
+        body = (f"{hello}\n\nA Kairoz admin has looked at your request to use Kairoz Scholar Studio and "
                 "has not approved it, so you cannot sign in for now.\n\nIf you think this is a mistake, "
                 "please contact the Kairoz team.\n\nKairoz Corporation")
-        return "Your Research Assistant request", body
+        return "Your Kairoz Scholar Studio request", body
     return None

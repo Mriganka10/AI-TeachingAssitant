@@ -188,6 +188,7 @@ function applyPortalText() {
   const student = currentPortal() === "student";
   $("#email-label").textContent = ADMIN_LOGIN ? "Kairoz email" : student ? "Email address" : "Institutional email";
   $(".portal-switch").classList.toggle("hidden", ADMIN_LOGIN);
+  $("#login").classList.toggle("admin-login", ADMIN_LOGIN);
   $("#open-register").classList.toggle("hidden", ADMIN_LOGIN);
   $("#admin-signin-link").classList.toggle("hidden", ADMIN_LOGIN);
   $("#user-signin-link").classList.toggle("hidden", !ADMIN_LOGIN);

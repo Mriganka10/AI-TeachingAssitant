@@ -181,7 +181,7 @@ def test_approved_and_rejected_users_get_an_email(team, outbox) -> None:
     approved = admin.post(f"/api/admin/users/{row['id']}/access", json={"decision": "approve"}).json()
     assert approved["email"] == "sent"
     to, subject, body = outbox[-1]
-    assert to == email and subject == "Your Research Assistant access is approved"
+    assert to == email and subject == "Your Kairoz Scholar Studio access is approved"
     assert body.startswith("Hello Riya,") and "https://research.kairoz.example/login" in body
     # The same decision twice sends nothing more.
     assert admin.post(f"/api/admin/users/{row['id']}/access", json={"decision": "approve"}).json()["email"] == "none"
@@ -203,7 +203,7 @@ def test_without_an_email_service_the_admin_is_told_to_let_them_know(team, monke
     row = find(admin, email)
     result = admin.post(f"/api/admin/users/{row['id']}/access", json={"decision": "approve"}).json()
     assert result["access"] == "approved" and result["email"] == "not_set_up"
-    assert "Your Research Assistant access is approved" in capsys.readouterr().out   # printed to the log instead
+    assert "Your Kairoz Scholar Studio access is approved" in capsys.readouterr().out   # printed to the log instead
 
 
 def test_an_email_that_fails_never_undoes_the_decision(team, monkeypatch) -> None:

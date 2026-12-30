@@ -36,7 +36,7 @@ MESSAGES_URL = "https://api.anthropic.com/v1/messages"
 DEEPSEEK = "https://api.deepseek.com/v1/tools"
 BRAVE = "https://api.search.brave.com/res/v1/web/search"
 TAVILY = "https://api.tavily.com/search"
-USER_AGENT = "Mozilla/5.0 (compatible; ResearchAssistant/1.0; +https://kairoz.example/bot)"
+USER_AGENT = "Mozilla/5.0 (compatible; KairozScholarStudio/1.0; +https://kairoz.example/bot)"
 MAX_PAGE_BYTES = 8_000_000
 MAX_PAGE_CHARS = 120_000  # the researcher sees only the passages that match, so this is plenty
 

@@ -1,4 +1,4 @@
-/* Research Assistant by Kairoz Corporation.
+/* Kairoz Scholar Studio by Kairoz Corporation.
    A plain register: white pages on a light grey desk, dark ink, thin rules instead of shadows, and
    one colour, the Kairoz logo's teal, for actions and for marking where you are. One type family, Anek (Ek Type,
    India), which also covers Bengali and Devanagari; headings use its narrower cut. */
@@ -72,6 +72,10 @@ h3 { font-size: 20px; line-height: 1.25; }
 .auth-shell:has(input[name="portal"][value="student"]:checked) .auth-role[data-role="student"],
 .auth-shell:has(input[name="portal"][value="teacher"]:checked) .auth-role[data-role="teacher"],
 .auth-shell:has(input[name="portal"][value="researcher"]:checked) .auth-role[data-role="researcher"] { display: block; }
+/* The admin sign-in (/admin-login) shows what admins can do, not the student, teacher or researcher lists. */
+.admin-login-only { display: none; }
+.auth-shell.admin-login .users-only, .auth-shell.admin-login .auth-role { display: none !important; }
+.auth-shell.admin-login .admin-login-only, .auth-shell.admin-login .auth-role[data-role="admin"] { display: block !important; }
 .auth-role h3 { margin: 0 0 6px; font-size: 17px; }
 .auth-role ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--rule); }
 .auth-role li { display: grid; grid-template-columns: 24px 1fr; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--rule); }
@@ -81,7 +85,7 @@ h3 { font-size: 20px; line-height: 1.25; }
 .auth-footnote { margin: 0; color: var(--faint); font-size: 13px; }
 .auth-panel { display: grid; place-items: center; align-content: center; padding: 48px 9%; }
 .auth-card { width: min(100%, 420px); }
-.mobile-brand { display: none; }
+.mobile-brand, .mobile-tagline { display: none; }
 .auth-card h2 { margin: 26px 0 6px; font-size: 38px; font-stretch: 85%; font-weight: 640; line-height: 1.05; }
 .auth-intro { margin: 0 0 28px; color: var(--graphite); }
 .auth-form { display: grid; gap: 12px; }
@@ -328,7 +332,8 @@ input::placeholder, textarea::placeholder { color: #9a9fa6; }
 @media (max-width: 720px) {
   .auth-shell { display: block; padding: 22px; background: var(--paper); } .auth-brand { display: none; }
   .auth-panel { min-height: calc(100vh - 44px); padding: 8px; }
-  .mobile-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; color: var(--dark); }
+  .mobile-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: var(--dark); }
+  .mobile-tagline { display: block; margin: 0 0 24px; font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--dark); }
   .auth-card h2 { font-size: 40px; }
   .sidebar { width: 248px; transform: translateX(-100%); transition: transform .25s; }
   .sidebar.open { transform: translateX(0); box-shadow: 0 0 40px rgba(0,0,0,.25); }

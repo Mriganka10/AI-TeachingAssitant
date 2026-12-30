@@ -58,7 +58,7 @@ class PictureUnavailable(RuntimeError):
 def _user_agent() -> str:
     # Wikimedia asks every client to identify itself with a way to reach its operator.
     contact = settings.wikimedia_contact or settings.research_contact_email or "no-contact-configured"
-    return f"KairozResearchAssistant/1.0 (educational lesson figures; {contact})"
+    return f"KairozScholarStudio/1.0 (educational lesson figures; {contact})"
 
 
 def _get_json(url: str) -> dict:
