@@ -109,6 +109,7 @@ class CurrentUser:
     name: str = ""  # what the person asked to be called ("" until they say)
     admin: bool = False  # signed in through the admin sign-in, and still on ADMIN_EMAILS
     missing_details: tuple[str, ...] = ()  # sign-up details still to give (app/core/profile.py)
+    access: str = "approved"  # approved, pending (waiting for an admin) or rejected (app/core/access.py)
 
 
 @dataclass(frozen=True)
@@ -211,25 +212,24 @@ class AuthService:
             db.commit()
             raise HTTPException(status_code=401, detail="Invalid or expired OTP.")
         challenge.consumed_at = now
+        from app.core import access
+
         user = db.scalar(select(User).where(User.email == email))
         if not user:
-            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role), access="pending")
+            # A new account waits for a Kairoz admin (the team itself is approved at once).
+            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role),
+                        access=access.new_account_status(email))
             db.add(user)
             db.flush()
         elif user.last_login_at is None and is_student(user.role) != is_student(role):
             # Created by the verification step but never used: the first sign-in picks its kind.
             user.role = role
             user.tenant_id = tenant_for_user(email, role)
-        from app.core import access
-
         if portal == ADMIN_PORTAL or access.is_team(email):
             user.access = "approved"   # the Kairoz team never waits
         else:
-            try:   # a new account waits for an admin unless its kind is open (see app/core/access.py)
-                access.check(db, user, kind=access.kind_of(role, portal), signing_in=True)
-            except HTTPException:
-                db.commit()   # keep the code used and the request to join
-                raise
+            # Rejected or switched off: no session. Pending: a session for details and the waiting page.
+            access.check_can_sign_in(user)
         user.last_login_at = now
         token = secrets.token_urlsafe(48)
         db.add(
@@ -247,7 +247,8 @@ class AuthService:
         ensure_own_workspace(db, user)
         admin = portal == ADMIN_PORTAL
         return CurrentUser(user.id, user.email, user.tenant_id, user.role, name=user.full_name or "", admin=admin,
-                           missing_details=tuple(missing(user.role, user.full_name, user.profile, admin=admin))), token
+                           missing_details=tuple(missing(user.role, user.full_name, user.profile, admin=admin)),
+                           access=access.status_of(user)), token
 
     def logout(self, db: Session, token: str | None) -> None:
         if not token:
@@ -286,6 +287,39 @@ class AuthService:
             status="pending",
             delivery=status,
         )
+
+    def email_configured(self) -> bool:
+        """True when emails really go out (SES, or an SMTP server); otherwise they are printed."""
+        return bool((self._ses_enabled and settings.resolved_from_email) or settings.smtp_host)
+
+    def send_notice(self, email: str, subject: str, body: str) -> bool:
+        """Send a plain-text email through the same service as the sign-in codes (SES or SMTP).
+        Without one (local testing) it is printed to the server log. Never raises: a notice that
+        cannot be sent must not undo what it reports."""
+        try:
+            if self._ses_enabled and settings.resolved_from_email:
+                self._ses_client().send_email(
+                    FromEmailAddress=settings.resolved_from_email,
+                    Destination={"ToAddresses": [email]},
+                    Content={"Simple": {"Subject": {"Data": subject, "Charset": "UTF-8"},
+                                        "Body": {"Text": {"Data": body, "Charset": "UTF-8"}}}},
+                )
+                return True
+            if settings.smtp_host:
+                message = EmailMessage()
+                message["Subject"], message["From"], message["To"] = subject, settings.smtp_from, email
+                message.set_content(body)
+                with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as smtp:
+                    smtp.starttls()
+                    if settings.smtp_username and settings.smtp_password:
+                        smtp.login(settings.smtp_username, settings.smtp_password)
+                    smtp.send_message(message)
+                return True
+        except (BotoCoreError, ClientError, OSError, smtplib.SMTPException) as exc:
+            print(f"[professor-ai] Email to {email} failed ({subject}): {exc}")
+            return False
+        print(f"[professor-ai] Email to {email} (no email service set up)\nSubject: {subject}\n{body}")
+        return False
 
     def _send_email(self, email: str, code: str) -> bool:
         if self._ses_enabled:
@@ -395,33 +429,23 @@ class AuthService:
 
     @staticmethod
     def _check_access_before_code(db: Session, email: str, role: str, portal: str) -> None:
-        """No sign-in code for a kind that is closed, or for an account that is switched off,
-        declined or still waiting. A new email gets its code: it asks to join (or, when its kind is
-        open, joins) once the code has proved the email is theirs."""
+        """No sign-in code for a rejected or switched-off account. New and pending accounts get one:
+        they sign in to give their details and wait for a Kairoz admin."""
         if portal == ADMIN_PORTAL:
             return
         from app.core import access
 
-        if access.is_team(email):
-            return
-        kind = access.kind_of(role, portal)
-        mode = access.modes(db)[kind]
-        if mode == "closed":
-            raise HTTPException(status_code=403, detail=access.closed_message(kind))
         user = db.scalar(select(User).where(User.email == email))
-        if user is None:
-            return
-        if not user.is_active:
-            raise HTTPException(status_code=403, detail=access.SWITCHED_OFF)
-        if user.access == "declined":
-            raise HTTPException(status_code=403, detail=access.DECLINED)
-        if user.access == "pending" and mode != "open":
-            raise HTTPException(status_code=403, detail=access.WAITING)
+        if user is not None:
+            access.check_can_sign_in(user)
 
     def _ensure_user(self, db: Session, email: str, role: str = STAFF_ROLE) -> User:
         user = db.scalar(select(User).where(User.email == email))
         if not user:
-            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role), access="pending")
+            from app.core import access
+
+            user = User(email=email, role=role, tenant_id=tenant_for_user(email, role),
+                        access=access.new_account_status(email))
             db.add(user)
             db.commit()
         return user
@@ -463,6 +487,17 @@ def staff_portal(request: Request) -> str:
 
 
 def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> CurrentUser:
+    """The signed-in account. Accounts waiting for approval (or rejected) are refused (403)."""
+    return _signed_in(request, db, allow_pending=False)
+
+
+def signed_in_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> CurrentUser:
+    """The signed-in account, also while it waits for approval: only for who-am-I, sign-up details
+    and signing out."""
+    return _signed_in(request, db, allow_pending=True)
+
+
+def _signed_in(request: Request, db: Session, *, allow_pending: bool) -> CurrentUser:
     if not settings.auth_enabled:
         return CurrentUser("local", "professor@local.dev", "local-dev", "professor", staff_portal(request))
     token = request.cookies.get(settings.cookie_name)
@@ -490,11 +525,13 @@ def current_user(request: Request, db: Annotated[Session, Depends(get_db)]) -> C
         # An admin looking at the student workspace: their requests run as a student account, in
         # their own private workspace, so every student tool works for them as for a student.
         portal, role = "student", STUDENT_ROLE
-    if not admin:
-        from app.core import access
+    from app.core import access
 
-        access.check(db, user, kind=access.kind_of(user.role, portal))   # closed kinds, switched off, waiting
+    if not admin:
+        # Rejected or switched off: never. Waiting for approval: only who-am-I, details, sign-out.
+        access.check_can_sign_in(user) if allow_pending else access.check(user)
     from app.core.profile import missing
 
     return CurrentUser(user.id, user.email, user.tenant_id, role, portal, user.full_name or "", admin=admin,
-                       missing_details=tuple(missing(role, user.full_name, user.profile, admin=admin)))
+                       missing_details=tuple(missing(role, user.full_name, user.profile, admin=admin)),
+                       access=access.status_of(user))

@@ -1174,19 +1174,23 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .admin-workspaces button:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
 .switch-button.hidden-for-admin { display: none !important; }
 
-/* Admin: who can sign in */
-.admin-signin-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
-.admin-signin-head > div:first-child { flex: 1 1 420px; }
-.signin-all { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.signin-all span { font-size: 13px; color: var(--graphite); }
-.signin-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
-.signin-modes { display: inline-grid; grid-template-columns: repeat(3, minmax(92px, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--rule); border-radius: 10px; }
-.signin-modes button { padding: 7px 12px; border: 0; border-radius: 7px; background: transparent; font: inherit; cursor: pointer; }
-.signin-modes button.active.mode-open { background: var(--indigo); color: #fff; font-weight: 600; }
-.signin-modes button.active.mode-approval { background: var(--turmeric, #b7791f); color: #fff; font-weight: 600; }
-.signin-modes button.active.mode-closed { background: var(--red); color: #fff; font-weight: 600; }
-.signin-modes button:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
-.signin-waiting { margin: 10px 0 0; }
-.waiting { color: var(--turmeric, #b7791f); }
-.admin-decide { display: flex; gap: 6px; margin-top: 6px; }
+/* Admin: users by status */
+.admin-users-head { margin-bottom: 8px; }
+.access-tabs { display: inline-grid; grid-template-columns: repeat(3, minmax(130px, 1fr)); gap: 4px; padding: 4px; margin: 4px 0 14px; border: 1px solid var(--rule); border-radius: 10px; }
+.access-tab { padding: 8px 14px; border: 0; border-radius: 7px; background: transparent; font: inherit; cursor: pointer; color: var(--ink); }
+.access-tab b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.access-tab[aria-selected="true"].tab-pending { background: var(--turmeric); color: #fff; }
+.access-tab[aria-selected="true"].tab-approved { background: var(--indigo); color: #fff; }
+.access-tab[aria-selected="true"].tab-rejected { background: var(--red); color: #fff; }
+.access-tab:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+.admin-search-field { max-width: 420px; margin-bottom: 12px; }
+.admin-decide { display: flex; gap: 6px; }
 .small { padding: 5px 10px !important; font-size: 13px !important; min-height: 0 !important; }
+
+/* A new account waiting for approval, on the sign-in card */
+.waiting-card { margin-top: 4px; }
+.waiting-card h3 { margin: 0 0 8px; }
+.waiting-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+
+/* Admin: what happened after Approve or Reject (and whether an email went out) */
+.admin-note { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--indigo); background: var(--desk); }

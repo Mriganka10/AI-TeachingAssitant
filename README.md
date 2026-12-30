@@ -306,11 +306,15 @@ their name, department, mobile number, years of experience and their experience 
 students their name, course, batch, specialisation or CGPA, and mobile number. The email is the
 sign-in email.
 
-Who can sign in is set by admins on the Admin page, separately for students, teachers and
-researchers or for all at once (`app/core/access.py`): *open* (anyone), *approval* (new people ask
-to join and wait until an admin approves them; accounts with access keep it) or *closed* (nobody of
-that kind, and signed-in sessions stop at their next request). Until an admin chooses,
-`SIGNIN_ACCESS_DEFAULT` applies (approval). The Kairoz team (`ADMIN_EMAILS`) can always sign in.
+Every new user waits for a Kairoz admin (`app/core/access.py`): after the sign-in code they give
+their details and see a "waiting for approval" page; the tools stay closed until an admin approves
+them. On the Admin page, users are listed as Pending, Approved and Rejected with their details; an
+admin approves, rejects (no sign-in, and signed out at once) or puts an account back to pending.
+Approved and rejected users get an email (through the same SES or SMTP service as the sign-in
+codes, with a sign-in link from `PUBLIC_APP_URL`); without an email service it is printed to the
+server log, and the admin is told to let the person know.
+Accounts that existed before are approved, and the Kairoz team (`ADMIN_EMAILS`) is always approved.
+`SIGNIN_APPROVAL_REQUIRED=false` approves new users at once, for local testing only.
 
 The Kairoz team signs in at `/admin-login`, which only accepts emails in `ADMIN_EMAILS` (set in
 `.env`; restart after a change). An admin session has every tool (Teaching, Research and Student

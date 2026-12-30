@@ -38,13 +38,14 @@ from app.core.auth import (
     current_user,
     is_student,
     portal_cookie_name,
+    signed_in_user,
 )
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
 from app.core.documents import extract_text
 from app.core.job_queue import enqueue_agent_job
 from app.core.languages import normalize_language
-from app.core.models import AgentJob, Artifact, SourceDocument, User, new_id
+from app.core.models import AgentJob, Artifact, SourceDocument, new_id
 from app.core.storage import checksum, storage
 from app.core.subjects import detect_subject
 from app.core.subjects import guidance as subject_guidance
@@ -243,11 +244,12 @@ def _me(user: CurrentUser, portal: str | None = None) -> dict:
     """Who is signed in. needs_profile: sign-up details are still missing (asked once)."""
     return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": portal or user.portal,
             "name": user.name, "needs_name": not user.name, "admin": user.admin,
-            "needs_profile": bool(user.missing_details), "missing_details": list(user.missing_details)}
+            "needs_profile": bool(user.missing_details), "missing_details": list(user.missing_details),
+            "access": user.access}
 
 
 @router.get("/auth/me")
-def me(user: CurrentUser = Depends(current_user)):
+def me(user: CurrentUser = Depends(signed_in_user)):
     return _me(user)
 
 
@@ -263,10 +265,6 @@ def switch_portal(
     also open the Student workspace, which runs as a student account in their own workspace."""
     if not user.admin and (is_student(user.role) or payload.portal == "student"):
         raise HTTPException(status_code=403, detail="Only Kairoz admins can switch to this workspace.")
-    if not user.admin:
-        from app.core import access
-
-        access.check(db, db.get(User, user.id), kind=access.kind_of(user.role, payload.portal))
     _set_portal_cookie(response, payload.portal)
     role = STUDENT_ROLE if payload.portal == "student" else STAFF_ROLE
     user = replace(user, role=role, portal=payload.portal) if user.admin else user

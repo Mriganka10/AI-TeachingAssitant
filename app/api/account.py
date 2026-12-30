@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.core import profile as profile_rules
 from app.core.audit import audit
-from app.core.auth import CurrentUser, current_user, is_student
+from app.core.auth import CurrentUser, current_user, is_student, signed_in_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.models import (
@@ -79,7 +79,7 @@ def consent_status(db: Session, user: CurrentUser) -> dict:
 
 
 @router.get("/api/account")
-def account(user: CurrentUser = Depends(current_user), db: Session = Depends(get_db)):
+def account(user: CurrentUser = Depends(signed_in_user), db: Session = Depends(get_db)):
     row = db.get(User, user.id)
     return {
         "email": user.email,
@@ -127,7 +127,7 @@ def set_name(body: NameUpdate, request: Request, user: CurrentUser = Depends(cur
 
 
 @router.post("/api/account/profile")
-def set_profile(body: ProfileUpdate, request: Request, user: CurrentUser = Depends(current_user),
+def set_profile(body: ProfileUpdate, request: Request, user: CurrentUser = Depends(signed_in_user),
                 db: Session = Depends(get_db)):
     """Save the name and sign-up details. Teachers and researchers: department, mobile, experience.
     Students: course, batch, specialisation or CGPA, mobile. Admin sessions: the name only."""
