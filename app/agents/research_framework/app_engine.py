@@ -88,6 +88,8 @@ DIRECT_ANSWERS = {
     "Q5": "No option has been favoured or ruled out: compare them on the same criteria.",
 }
 NOT_GIVEN = "Not given: set the outcomes yourself from the problem statement."
+READ_REASONABLY = ("Direct run, second try: do not return needs_input unless the problem statement has nothing "
+                   "to research. Take the most reasonable reading of it, and state that reading as an assumption.")
 
 
 def is_direct(project: dict) -> bool:
@@ -121,7 +123,8 @@ def build(project: dict, *, student_text: str = "", progress=None, allowance_lef
         web.search_usage = dict(fw.get("search_tokens") or {})
     services, web = make_services(web, call_model=call_model)
     proj = AppProject(services, _inputs(project), student_text=student_text or (fw or {}).get("student_text", ""),
-                      state=fw, progress=progress, web=web, allowance_left=allowance_left)
+                      state=fw, progress=progress, web=web, allowance_left=allowance_left,
+                      serve_anyway=is_direct(project))
     project["fw"] = proj.state
     return proj
 
@@ -196,6 +199,11 @@ def _direct(proj: AppProject, project: dict) -> None:
         st["answers"] = dict(DIRECT_ANSWERS)
         out = proj._plan()
         if out["status"] == "needs_answers":   # the planner asked anyway: once more, with the same answers
+            out = proj._plan()
+        if out["status"] == "needs_input":
+            # Unclear problem statement: proceed on the most reasonable reading, stated as an
+            # assumption in the report. Only a statement with nothing to research is sent back.
+            st["answers"] = {**DIRECT_ANSWERS, "Q0": READ_REASONABLY}
             out = proj._plan()
         if out["status"] == "needs_answers":
             raise NeedsPerson("the planner asked questions in a direct run twice")

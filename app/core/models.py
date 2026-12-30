@@ -22,6 +22,13 @@ class User(Base):
     tenant_id: Mapped[str] = mapped_column(String(100), index=True)
     role: Mapped[str] = mapped_column(String(30), default="professor")
     full_name: Mapped[str] = mapped_column(String(120), default="")  # asked once after the first sign-in
+    # Sign-up details (app/core/profile.py): department, mobile and experience for teachers and
+    # researchers; course, batch, specialisation or CGPA, and mobile for students.
+    profile: Mapped[dict | None] = mapped_column(JSON, default=dict)
+    # Sign-in access (app/core/access.py): "approved", "pending" (waiting for an admin) or "declined".
+    # Accounts that existed before are approved; new accounts are made "pending" at sign-in.
+    access: Mapped[str] = mapped_column(String(16), default="approved", server_default="approved")
+    access_decided_by: Mapped[str] = mapped_column(String(320), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -55,6 +62,8 @@ class AuthSession(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     session_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    # Signed in through the admin sign-in (only emails in ADMIN_EMAILS can).
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
@@ -274,3 +283,14 @@ class Consent(Base):
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     given_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc)
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AppSetting(Base):
+    """Settings admins change while the app runs (for example who may sign in; app/core/access.py)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by: Mapped[str] = mapped_column(String(320), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now_utc, onupdate=now_utc)

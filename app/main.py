@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.account import router as account_router
+from app.api.admin import router as admin_router
 from app.api.answers import router as answers_router
 from app.api.classroom import router as classroom_router
 from app.api.deep_research import router as deep_research_router
@@ -68,6 +69,7 @@ app.include_router(models3d_router)
 app.include_router(account_router)
 app.include_router(answers_router)
 app.include_router(deep_research_router)
+app.include_router(admin_router)
 static_dir = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
@@ -134,6 +136,12 @@ def login():
 
 @app.get("/register")
 def register():
+    return spa_response()
+
+
+@app.get("/admin-login")
+def admin_login():
+    """The Kairoz admin sign-in: only emails in ADMIN_EMAILS can sign in here."""
     return spa_response()
 
 

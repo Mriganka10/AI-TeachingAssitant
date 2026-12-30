@@ -142,7 +142,7 @@ def test_a_report_that_fails_checks_is_held_for_an_admin(monkeypatch) -> None:
         project = start_to_review(client)
         assert project["stage"] == "held" and project["report"] is None and "A5" in project["review"]["failing"]
         client.post("/api/auth/logout")
-        login(client, admin, "teacher")
+        login(client, admin, "admin")   # admin pages need the admin sign-in
         held = client.get("/api/deep-research/admin/held").json()
         assert project["id"] in [item["id"] for item in held]
         assert client.post(f"/api/deep-research/admin/{project['id']}/release").status_code == 200

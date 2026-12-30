@@ -101,6 +101,9 @@ def test_health_metrics_and_admin(monkeypatch) -> None:
         login(client, "plain.teacher@admin-test.edu", "teacher")
         assert client.get("/api/admin/overview").status_code == 403
         monkeypatch.setattr(settings, "admin_emails", "plain.teacher@admin-test.edu")
+        # On the list but signed in as a teacher: still no admin rights; the admin sign-in gives them.
+        assert client.get("/api/admin/overview").status_code == 403
+        login(client, "plain.teacher@admin-test.edu", "admin")
         overview = client.get("/api/admin/overview")
         assert overview.status_code == 200 and overview.json()["users"] >= 1
         assert client.get("/api/account").json()["is_admin"] is True

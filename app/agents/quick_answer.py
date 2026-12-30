@@ -314,7 +314,7 @@ def answer_question(question: str, *, history: list[dict], role: str, language: 
         raise QuickAnswerError("Type your question first.")
     if is_mock():
         return {**_clean_answer(_mock(question, role)), "sources": []}, "mock"
-    if not settings.openai_api_key:
+    if not settings.openai_api_key and not settings.anthropic_api_key:
         raise QuickAnswerError("Quick answers are not set up on the server yet. Please ask your administrator.")
     model = settings.quick_answer_model or settings.openai_model
     task = {
@@ -340,17 +340,25 @@ def answer_question(question: str, *, history: list[dict], role: str, language: 
         kwargs["tools"] = [{"type": "web_search"}]
     if model.startswith("gpt-5"):
         kwargs["reasoning"] = {"effort": settings.quick_answer_reasoning_effort}
+    if not settings.openai_api_key:   # only the Anthropic key is set
+        return _answer_with_claude(task, use_web_search, files)
     try:
         response = create_openai_client(api_key=settings.openai_api_key).responses.create(**kwargs)
+        if getattr(response, "status", None) == "incomplete":
+            raise QuickAnswerError("The answer was cut short. Try a narrower question, or ask again.")
+        try:
+            parsed = json.loads(response.output_text)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise QuickAnswerError("The answer came back unreadable. Please ask again.") from exc
+        if not isinstance(parsed, dict):
+            raise QuickAnswerError("The answer came back unreadable. Please ask again.")
     except Exception as exc:
         logger.warning("Quick answer request failed: %s", exc)
+        if settings.anthropic_api_key:
+            return _answer_with_claude(task, use_web_search, files)
+        if isinstance(exc, QuickAnswerError):
+            raise
         raise QuickAnswerError("The answer could not be made just now. Please try again.") from exc
-    if getattr(response, "status", None) == "incomplete":
-        raise QuickAnswerError("The answer was cut short. Try a narrower question, or ask again.")
-    try:
-        parsed = json.loads(response.output_text)
-    except (TypeError, json.JSONDecodeError) as exc:
-        raise QuickAnswerError("The answer came back unreadable. Please ask again.") from exc
     cleaned = _clean_answer(parsed)
     cited = _citations(response) if use_web_search else []
     quality: dict[str, Any] = {}
@@ -378,6 +386,48 @@ def answer_question(question: str, *, history: list[dict], role: str, language: 
     own = [{"title": f"Your file: {f['name']}", "url": ""} for f in files or [] if f["name"] in used]
     own = list({item["title"]: item for item in own}.values())
     return {**cleaned, "sources": own + cited[:8], **({"quality": quality} if quality else {})}, model
+
+
+def _answer_with_claude(task: dict, use_web_search: bool, files: list[dict] | None) -> tuple[dict, str]:
+    """The same answer from Claude (QUICK_ANSWER_CLAUDE_MODEL) with its web search, on the Anthropic
+    key: used when OpenAI is not set up or fails, so the person still gets an answer."""
+    from app.agents.research_framework.services import ServiceError, _post_claude
+
+    model = settings.quick_answer_claude_model
+    body: dict[str, Any] = {
+        "model": model, "max_tokens": settings.quick_answer_max_output_tokens,
+        "system": [{"type": "text", "cache_control": {"type": "ephemeral"}, "text": SYSTEM + (
+            "\n\nReply with one JSON object only, no other text, matching this JSON Schema:\n" + json.dumps(SCHEMA))}],
+        "messages": [{"role": "user", "content": json.dumps(task, ensure_ascii=False)}],
+    }
+    if use_web_search:
+        body["tools"] = [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
+    try:
+        reply = _post_claude(body)
+    except ServiceError as exc:
+        raise QuickAnswerError("The answer could not be made just now. Please try again.") from exc
+    text = "".join(b.get("text", "") for b in reply.get("content") or [] if b.get("type") == "text")
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        parsed = json.loads(text[start:end + 1]) if start >= 0 < end else None
+    except json.JSONDecodeError:
+        parsed = None
+    if not isinstance(parsed, dict) or not parsed.get("blocks"):
+        raise QuickAnswerError("The answer came back unreadable. Please ask again.")
+    sources, seen = [], set()
+    for block in reply.get("content") or []:
+        found = block.get("citations") or []
+        if block.get("type") == "web_search_tool_result" and isinstance(block.get("content"), list):
+            found = block["content"]
+        for item in found:
+            url = str(item.get("url") or "").split("?utm_")[0]
+            if url.startswith(("https://", "http://")) and url not in seen:
+                seen.add(url)
+                sources.append({"title": str(item.get("title") or url)[:200], "url": url[:500]})
+    used = {str(name) for name in parsed.get("files_used") or []}
+    own = list({f"Your file: {f['name']}": {"title": f"Your file: {f['name']}", "url": ""}
+                for f in files or [] if f["name"] in used}.values())
+    return {**_clean_answer(parsed), "sources": own + sources[:8]}, model
 
 
 def _revise(client, kwargs: dict, task: dict, draft: dict, gaps: list[str], wrong: list[dict]):

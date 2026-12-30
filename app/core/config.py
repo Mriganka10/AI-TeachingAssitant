@@ -124,6 +124,8 @@ class Settings(BaseSettings):
     # Quick Response: a direct written answer to a question (teachers and students), as a thread.
     quick_answer_enabled: bool = True
     quick_answer_model: str = ""  # empty = OPENAI_MODEL
+    # Used when OpenAI is not set up or fails (Anthropic key), so a Quick Search still gets an answer.
+    quick_answer_claude_model: str = "claude-sonnet-5-6"
     quick_answer_reasoning_effort: str = "low"
     quick_answer_max_output_tokens: int = 8_000
     quick_answer_max_turns: int = 30
@@ -155,7 +157,15 @@ class Settings(BaseSettings):
     # 0 = no daily limit. The day starts at midnight at this offset from UTC (330 = India time).
     # Framework projects go straight from the problem statement to the report (no expected outcome,
     # no questions, no brief to confirm, no word limit). False brings back the questions and brief.
+    # Who may sign in until an admin chooses on the Admin page (app/core/access.py): "open" (anyone),
+    # "approval" (new accounts wait for an admin) or "closed". The Kairoz team can always sign in.
+    signin_access_default: str = "approval"
     deep_research_direct: bool = True
+    # Automatic fix rounds after the final review (framework engine). Reports go to the user even
+    # with open points, so one round is enough; each round costs about US$0.20.
+    deep_research_fix_rounds: int = 1
+    # One-step projects: when Claude or the search is busy, wait this long and try the step once more.
+    deep_research_busy_retry_seconds: int = 30
     deep_research_daily_tokens_per_user: int = 1_000_000
     deep_research_day_utc_offset_minutes: int = 330
     # Web search for the framework: "auto" uses the first service with a key, cheapest first:

@@ -91,7 +91,8 @@ class SimModel:
             # A direct run: the outcomes come from what the problem asks for.
             outcome = "1. Competitor analysis 2. Strategic plan" if re.search(r"\b(grow|growth|strateg)", problem, re.IGNORECASE) \
                 else f"1. Causes and evidence for {problem[:80]} 2. Options compared and a recommendation"
-            if len(words(problem)) < 4:
+            second_try = "second try" in field(user, "Answers so far")
+            if len(words(problem)) < 2 or (len(words(problem)) < 4 and not second_try):
                 return {"status": "needs_input", "questions": [
                     {"id": "I1", "text": "The problem statement is too short to research. What exactly should the report answer?"}]}
         overlap = set(words(problem)) & set(words(outcome))

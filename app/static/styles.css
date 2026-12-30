@@ -1132,3 +1132,61 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 
 /* One-step report: the points still to check, at the top of the report */
 .deep-report-html blockquote:first-of-type ul { margin: 6px 0 0; padding-left: 20px; }
+
+/* Sign-up details: the dialog after sign-in and the Account form */
+.profile-card { max-width: 560px; }
+.profile-fields { display: grid; gap: 12px; margin: 12px 0; }
+.profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.profile-fields input[disabled] { color: var(--graphite); background: var(--desk); }
+@media (max-width: 640px) { .profile-grid { grid-template-columns: 1fr; } }
+
+/* Admin sign-in link under the sign-in card */
+.admin-signin-link { display: block; margin-top: 14px; font-size: 14px; }
+
+/* Admin pages */
+.admin-tabs { margin: 0 0 16px; max-width: 420px; }
+.admin-filter { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.admin-filter input { flex: 1 1 280px; }
+.admin-filter select { flex: 0 0 240px; }
+.nowrap { white-space: nowrap; }
+.admin-table td small { display: block; color: var(--graphite); }
+.admin-table td small.bad, .admin-user small.bad, .bad { color: var(--red); }
+.admin-table tr[data-admin-user] { cursor: pointer; }
+.admin-table tr[data-admin-user]:hover, .admin-table tr.current { background: var(--desk); }
+.admin-table em { font-style: normal; font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--indigo); color: #fff; }
+.muted { color: var(--graphite); }
+.admin-user-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.admin-user-head small { color: var(--graphite); }
+.admin-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 14px 0; }
+.admin-facts dt { color: var(--graphite); }
+.admin-facts dd { margin: 0; }
+
+/* Experience in their own words: the full width of the details form */
+.profile-wide { grid-column: 1 / -1; }
+.profile-fields textarea { width: 100%; resize: vertical; }
+
+/* Admins: Teaching, Research or Student workspace */
+.admin-workspaces { margin: 0 0 10px; }
+.admin-workspaces > span { display: block; margin: 0 0 6px 4px; font-size: 13px; color: var(--graphite); }
+.admin-workspaces > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1px solid var(--rule); border-radius: 10px; }
+.admin-workspaces button { padding: 7px 4px; border: 0; border-radius: 7px; background: transparent; font: inherit; font-size: 13px; color: var(--ink); cursor: pointer; }
+.admin-workspaces button.active { background: var(--indigo); color: #fff; font-weight: 600; }
+.admin-workspaces button:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+.switch-button.hidden-for-admin { display: none !important; }
+
+/* Admin: who can sign in */
+.admin-signin-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.admin-signin-head > div:first-child { flex: 1 1 420px; }
+.signin-all { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.signin-all span { font-size: 13px; color: var(--graphite); }
+.signin-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
+.signin-modes { display: inline-grid; grid-template-columns: repeat(3, minmax(92px, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--rule); border-radius: 10px; }
+.signin-modes button { padding: 7px 12px; border: 0; border-radius: 7px; background: transparent; font: inherit; cursor: pointer; }
+.signin-modes button.active.mode-open { background: var(--indigo); color: #fff; font-weight: 600; }
+.signin-modes button.active.mode-approval { background: var(--turmeric, #b7791f); color: #fff; font-weight: 600; }
+.signin-modes button.active.mode-closed { background: var(--red); color: #fff; font-weight: 600; }
+.signin-modes button:focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+.signin-waiting { margin: 10px 0 0; }
+.waiting { color: var(--turmeric, #b7791f); }
+.admin-decide { display: flex; gap: 6px; margin-top: 6px; }
+.small { padding: 5px 10px !important; font-size: 13px !important; min-height: 0 !important; }
