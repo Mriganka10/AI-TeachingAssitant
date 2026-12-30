@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Research Assistant by Kairoz Corporation</title>
   <link rel="icon" type="image/png" href="/static/favicon.png">
-  <link rel="stylesheet" href="/static/styles.css?v=20261230-admin4">
+  <link rel="stylesheet" href="/static/styles.css?v=20261230-access4">
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -103,7 +103,7 @@
           <label for="email" id="email-label">Institutional email</label>
           <div class="input-wrap">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 7l8 6 8-6"></path></svg>
-            <input id="email" type="email" autocomplete="email" placeholder="professor@university.edu" required>
+            <input id="email" type="email" autocomplete="email" required>
           </div>
           <button class="primary-button" type="submit"><span>Continue with email</span><span aria-hidden="true">→</span></button>
           <a id="open-register" class="text-button register-button" href="/register">New here? Verify your email first</a>
@@ -113,7 +113,7 @@
           <label for="register-email-input">Email address</label>
           <div class="input-wrap">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 7l8 6 8-6"></path></svg>
-            <input id="register-email-input" type="email" autocomplete="email" placeholder="professor@university.edu" required>
+            <input id="register-email-input" type="email" autocomplete="email" required>
           </div>
           <button class="primary-button" type="submit"><span>Send verification link</span><span aria-hidden="true">→</span></button>
           <p class="auth-help">
@@ -131,11 +131,24 @@
             </div>
             <button id="change-email" class="text-button" type="button">Change email</button>
           </div>
-          <input id="otp" class="otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required>
+          <input id="otp" class="otp-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
           <button class="primary-button" type="submit"><span>Enter workspace</span><span aria-hidden="true">→</span></button>
         </form>
 
         <p id="auth-message" class="auth-message" role="status"></p>
+
+        <!-- A new account waiting for a Kairoz admin to approve it -->
+        <div id="waiting-card" class="waiting-card hidden" role="status">
+          <h3>Your request is with the Kairoz team</h3>
+          <p>You are signed in as <b id="waiting-email"></b>. A Kairoz admin will look at your details, and we will
+            email you as soon as your request is approved. Until then the tool stays closed, so you can close this page.</p>
+          <p id="waiting-note" class="fine-print"></p>
+          <div class="waiting-actions">
+            <button id="waiting-check" class="primary-button" type="button"><span>Check again</span></button>
+            <button id="waiting-details" class="secondary-button" type="button">Edit my details</button>
+            <button id="waiting-signout" class="text-button" type="button">Sign out</button>
+          </div>
+        </div>
 
         <div class="trust-note">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"></path></svg>
@@ -332,14 +345,14 @@
               <fieldset class="form-card">
                 <legend><b>1</b> <span class="teacher-only">What are you teaching?</span><span class="student-only">Your topic or question</span></legend>
                 <label class="field"><span class="teacher-only">Topic</span><span class="student-only">Topic or question</span>
-                  <textarea id="teach-topic" class="topic-box" required minlength="3" maxlength="500" rows="2" placeholder="e.g. Time value of money"></textarea>
+                  <textarea id="teach-topic" class="topic-box" required minlength="3" maxlength="500" rows="2"></textarea>
                 </label>
                 <div class="field-row">
                   <label class="field"><span class="label-line"><span class="teacher-only">Course or programme</span><span class="student-only">Your course or subject</span> <span class="optional">optional</span></span>
-                    <input id="teach-course" placeholder="e.g. MBA Finance">
+                    <input id="teach-course">
                   </label>
                   <label class="field"><span class="label-line"><span class="teacher-only">Who is it for?</span><span class="student-only">Your level</span> <span class="optional">optional</span></span>
-                    <input id="teach-audience" placeholder="e.g. First-year MBA students">
+                    <input id="teach-audience">
                   </label>
                 </div>
               </fieldset>
@@ -368,11 +381,11 @@
                   </div>
                 </div>
                 <label class="field">Language
-                  <input id="teach-language" list="language-options" maxlength="40" value="English" autocomplete="off" placeholder="e.g. Hindi, Bengali, Tamil">
+                  <input id="teach-language" list="language-options" maxlength="40" value="English" autocomplete="off">
                   <small class="field-hint">The guide, slides and video are written and narrated in this language. Type any language.</small>
                 </label>
                 <label class="field"><span class="label-line">Anything else to include? <span class="optional">optional</span></span>
-                  <textarea id="teach-instructions" placeholder="Must-cover points, examples you like, assessment style, things to leave out"></textarea>
+                  <textarea id="teach-instructions"></textarea>
                   <small class="field-hint student-only">For example: an exam or assignment question, a case you are preparing, frameworks your course uses, or points to cover.</small>
                 </label>
               </fieldset>
@@ -454,7 +467,7 @@
                 <legend><b>2</b> About the paper</legend>
                 <div class="field-row">
                   <label class="field"><span class="label-line">Field or discipline <span class="optional">optional</span></span>
-                    <input id="review-discipline" maxlength="200" placeholder="e.g. Educational psychology">
+                    <input id="review-discipline" maxlength="200">
                   </label>
                   <label class="field">Type of paper
                     <select id="review-type">
@@ -470,14 +483,14 @@
                 </div>
                 <div class="field-row">
                   <label class="field"><span class="label-line">Target journal or conference <span class="optional">optional</span></span>
-                    <input id="review-venue" maxlength="300" placeholder="e.g. Computers &amp; Education">
+                    <input id="review-venue" maxlength="300">
                   </label>
                   <label class="field"><span class="label-line">Author name for the files <span class="optional">optional</span></span>
-                    <input id="review-author" maxlength="200" placeholder="e.g. Dr A. Sen">
+                    <input id="review-author" maxlength="200">
                   </label>
                 </div>
                 <label class="field"><span class="label-line">What should the review focus on? <span class="optional">optional</span></span>
-                  <textarea id="review-instructions" maxlength="4000" placeholder="e.g. Is the methodology strong enough for a Q1 journal? Is the discussion too long?"></textarea>
+                  <textarea id="review-instructions" maxlength="4000"></textarea>
                 </label>
               </fieldset>
 
@@ -558,7 +571,7 @@
                 <div data-picture-source="find" class="hidden">
                   <label class="field">What should the picture show?
                     <div class="find-row">
-                      <input id="find-topic" maxlength="200" placeholder="e.g. human brain anatomy, water cycle, parts of a flower" autocomplete="off">
+                      <input id="find-topic" maxlength="200" autocomplete="off">
                       <button class="secondary-button" type="button" id="find-button">Find pictures</button>
                     </div>
                     <small class="field-hint">We search picture libraries such as Wikimedia Commons and Openverse, and check each picture shows your topic. The picture's credit appears in the video.</small>
@@ -578,10 +591,10 @@
               <fieldset class="form-card">
                 <legend><b>2</b> What do you want to understand?</legend>
                 <label class="field"><span class="label-line">Your question <span class="optional">optional</span></span>
-                  <textarea id="explain-prompt" maxlength="1000" placeholder="e.g. Explain each part of the human head and what it does"></textarea>
+                  <textarea id="explain-prompt" maxlength="1000"></textarea>
                 </label>
                 <label class="field">Language
-                  <input id="explain-language" list="language-options" maxlength="40" value="English" autocomplete="off" placeholder="e.g. Hindi, Bengali, Tamil">
+                  <input id="explain-language" list="language-options" maxlength="40" value="English" autocomplete="off">
                   <small class="field-hint">The narration, labels and captions use this language. Type any language.</small>
                 </label>
                 <div class="field">Video length
@@ -660,7 +673,7 @@
               <fieldset class="form-card">
                 <legend><b>2</b> What do you need?</legend>
                 <label class="field"><span class="label-line">Your question <span class="optional">optional</span></span>
-                  <textarea id="maths-prompt" maxlength="1000" placeholder="e.g. Solve this step by step, or: where did I go wrong?"></textarea>
+                  <textarea id="maths-prompt" maxlength="1000"></textarea>
                 </label>
                 <label class="field">Language
                   <input id="maths-language" list="language-options" maxlength="40" value="English" autocomplete="off">
@@ -696,10 +709,10 @@
             <legend><b>+</b> New class</legend>
             <div class="field-row">
               <label class="field">Class name
-                <input id="class-name" required maxlength="200" placeholder="e.g. BBA Section A, 2026">
+                <input id="class-name" required maxlength="200">
               </label>
               <label class="field"><span class="label-line">Subject <span class="optional">optional</span></span>
-                <input id="class-subject" maxlength="200" placeholder="e.g. Corporate Finance">
+                <input id="class-subject" maxlength="200">
               </label>
             </div>
             <div class="button-row"><button class="secondary-button" type="submit">Create class</button></div>
@@ -708,10 +721,10 @@
             <legend><b>+</b> Join a class</legend>
             <div class="field-row">
               <label class="field">Join code
-                <input id="join-code" required maxlength="64" autocomplete="off" placeholder="e.g. K7Q2MX" class="code-input">
+                <input id="join-code" required maxlength="64" autocomplete="off" class="code-input">
               </label>
               <label class="field"><span class="label-line">Your name <span class="optional">as your teacher knows you</span></span>
-                <input id="join-name" maxlength="120" placeholder="e.g. Asha Roy">
+                <input id="join-name" maxlength="120">
               </label>
             </div>
             <div class="button-row"><button class="secondary-button" type="submit">Join</button></div>
@@ -764,7 +777,8 @@
             <div class="panel-head"><h3>Share with this class</h3></div>
             <form id="class-share-form" class="share-form">
               <select id="share-item" aria-label="What to share"></select>
-              <input id="share-note" maxlength="1000" placeholder="Note for students (optional)" aria-label="Note for students">
+              <label class="field"><span class="label-line">Note for students <span class="optional">optional</span></span>
+                <input id="share-note" maxlength="1000"></label>
               <button class="secondary-button" type="submit">Share</button>
             </form>
             <p class="field-hint">Students get the slides and video of a lesson, never your teacher's guide.</p>
@@ -781,16 +795,16 @@
             <details class="new-assignment staff-only" id="assignment-details">
               <summary class="secondary-button">+ New assignment</summary>
               <form id="assignment-form" class="lesson-form">
-                <label class="field">Title <input id="as-title" required maxlength="300" placeholder="e.g. Unit 2 written answer"></label>
+                <label class="field">Title <input id="as-title" required maxlength="300"></label>
                 <div class="segmented two" role="radiogroup" aria-label="One question or a question paper">
                   <label><input type="radio" name="as-kind" value="one" checked><span>One question</span></label>
                   <label><input type="radio" name="as-kind" value="paper"><span>Question paper</span></label>
                 </div>
                 <div data-as-kind="one">
-                  <label class="field">Question <textarea id="as-question" maxlength="8000" placeholder="The question exactly as students should see it"></textarea></label>
+                  <label class="field">Question <textarea id="as-question" maxlength="8000"></textarea></label>
                   <div class="field-row">
                     <label class="field"><span class="label-line">Model answer <span class="optional">optional, improves marking</span></span><textarea id="as-model" maxlength="8000"></textarea></label>
-                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; drafted for you if empty</span></span><textarea id="as-rubric" maxlength="8000" placeholder="e.g. Definition 2 marks; example 3 marks; diagram 2 marks; conclusion 3 marks"></textarea></label>
+                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; drafted for you if empty</span></span><textarea id="as-rubric" maxlength="8000"></textarea></label>
                   </div>
                   <label class="field">Total marks <input id="as-marks" type="number" min="1" max="1000" value="10"></label>
                 </div>
@@ -814,7 +828,7 @@
             <p id="join-meta" class="lesson-meta"></p>
             <form id="join-confirm-form" class="lesson-form hidden">
               <label class="field"><span class="label-line">Your name <span class="optional">as your teacher knows you</span></span>
-                <input id="join-confirm-name" maxlength="120" placeholder="e.g. Asha Roy">
+                <input id="join-confirm-name" maxlength="120">
               </label>
               <button class="primary-button" type="submit"><span>Join this class</span><span aria-hidden="true">→</span></button>
             </form>
@@ -852,7 +866,7 @@
                     <select id="quiz-document"><option value="">None</option></select></label>
                 </div>
                 <div class="quiz-source" data-source="topic">
-                  <label class="field">Topic <input id="quiz-topic" maxlength="500" placeholder="e.g. Photosynthesis, Newton's laws, Fundamental Rights"></label>
+                  <label class="field">Topic <input id="quiz-topic" maxlength="500"></label>
                   <div class="field-row" id="quiz-level-row">
                     <label class="field">Level
                       <select id="quiz-level"><option value="introductory">Introductory</option><option value="intermediate" selected>Intermediate</option><option value="advanced">Advanced</option></select>
@@ -860,7 +874,7 @@
                     <label class="field">Language <input id="quiz-language" list="language-options" maxlength="40" value="English"></label>
                   </div>
                   <label class="field"><span class="label-line">Anything to focus on? <span class="optional">optional</span></span>
-                    <input id="quiz-instructions" maxlength="2000" placeholder="e.g. Only chapters 3 and 4; include two numerical questions">
+                    <input id="quiz-instructions" maxlength="2000">
                   </label>
                 </div>
                 <div class="quiz-types" id="quiz-types">
@@ -882,7 +896,7 @@
               <fieldset class="form-card">
                 <legend><b>2</b> Details</legend>
                 <div class="field-row">
-                  <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="quiz-title" maxlength="300" placeholder="e.g. Monday warm-up"></label>
+                  <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="quiz-title" maxlength="300"></label>
                   <label class="field">Number of questions <input id="quiz-count" type="number" min="1" max="30" value="10"></label>
                 </div>
                 <label class="field"><span class="label-line">Class <span class="optional">optional; also lists it on the class page</span></span><select id="quiz-class"></select></label>
@@ -970,12 +984,12 @@
                   <label><input type="radio" name="grade-kind" value="one" checked><span>One question</span></label>
                   <label><input type="radio" name="grade-kind" value="paper"><span>Whole question paper</span></label>
                 </div>
-                <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="grade-title" maxlength="300" placeholder="e.g. Class test 2, Physics mid-term"></label>
+                <label class="field"><span class="label-line">Title <span class="optional">optional</span></span><input id="grade-title" maxlength="300"></label>
                 <div data-grade-kind="one">
-                  <label class="field">Question <textarea id="grade-question" maxlength="8000" placeholder="The question as students saw it"></textarea></label>
+                  <label class="field">Question <textarea id="grade-question" maxlength="8000"></textarea></label>
                   <div class="field-row">
                     <label class="field"><span class="label-line">Model answer <span class="optional">optional</span></span><textarea id="grade-model" maxlength="8000"></textarea></label>
-                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; drafted for you if empty</span></span><textarea id="grade-rubric" maxlength="8000" placeholder="e.g. Formula 2 marks; substitution 2 marks; answer with units 1 mark"></textarea></label>
+                    <label class="field"><span class="label-line">Marking scheme <span class="optional">optional; drafted for you if empty</span></span><textarea id="grade-rubric" maxlength="8000"></textarea></label>
                   </div>
                   <label class="field">Total marks <input id="grade-marks" type="number" min="1" max="1000" value="10"></label>
                 </div>
@@ -1143,18 +1157,18 @@
                 <fieldset>
                   <legend><b>1</b> Your project</legend>
                   <label class="field">Problem statement
-                    <textarea id="deep-problem" required minlength="10" maxlength="3000" rows="3" placeholder="e.g. How can Axis Bank reimagine NRI banking and design the next generation of products and services for global Indians?"></textarea>
+                    <textarea id="deep-problem" required minlength="10" maxlength="3000" rows="3"></textarea>
                   </label>
                   <div class="field-row">
-                    <label class="field"><span class="student-only">Organisation</span><span class="research-only">Organisation, market or subject</span><input id="deep-org" required maxlength="200" placeholder="e.g. Axis Bank"></label>
-                    <label class="field">Sector<input id="deep-sector" required maxlength="200" placeholder="e.g. Finance"></label>
+                    <label class="field"><span class="student-only">Organisation</span><span class="research-only">Organisation, market or subject</span><input id="deep-org" required maxlength="200"></label>
+                    <label class="field">Sector<input id="deep-sector" required maxlength="200"></label>
                   </div>
                   <div class="field-row field-row-3">
                     <label class="field">Level
                       <select id="deep-level"><option>MBA</option><option>Undergraduate</option><option>Postgraduate</option><option>Doctoral</option><option>Faculty or researcher</option></select>
                     </label>
                     <label class="field"><span class="label-line"><span class="student-only">Institute</span><span class="research-only">Institution</span> <span class="optional">optional</span></span><input id="deep-institute" maxlength="200"></label>
-                    <label class="field"><span class="label-line"><span class="student-only">Your name or team</span><span class="research-only">Author names</span> <span class="optional">optional</span></span><input id="deep-team" maxlength="200" placeholder="e.g. Group 19"></label>
+                    <label class="field"><span class="label-line"><span class="student-only">Your name or team</span><span class="research-only">Author names</span> <span class="optional">optional</span></span><input id="deep-team" maxlength="200"></label>
                   </div>
                 </fieldset>
                 <fieldset>
@@ -1223,7 +1237,8 @@
               <div id="quick-conversation" class="quick-conversation" aria-live="polite"></div>
               <form id="quick-form" class="quick-form form-card">
                 <label class="visually-hidden" for="quick-question">Your question</label>
-                <textarea id="quick-question" rows="3" maxlength="4000" required placeholder="Ask a question"></textarea>
+                <label class="field" for="quick-question"><span id="quick-question-label">Your question</span></label>
+                <textarea id="quick-question" rows="3" maxlength="4000" required></textarea>
                 <div class="quick-form-row">
                   <label class="toggle compact">
                     <input id="quick-web" type="checkbox" checked>
@@ -1381,7 +1396,7 @@
                 <h4>Make a 3D model from a photo</h4>
                 <p class="fine-print">Best with one object on a plain background. The result is a rough model for exploring, not an exact scan.</p>
                 <input id="model-photo" type="file" accept="image/jpeg,image/png">
-                <input id="model-photo-title" maxlength="120" placeholder="Name, e.g. Human skull">
+                <label class="field">Name of the object<input id="model-photo-title" maxlength="120"></label>
                 <button class="secondary-button" type="submit" id="model-photo-button">Make 3D model</button>
               </form>
               <h3 class="spaced">Your models</h3>
@@ -1418,7 +1433,7 @@
                 <div id="answer-sections"></div>
                 <ul id="answer-facts"></ul>
                 <form id="model-question-form" class="inline-form">
-                  <input id="model-question" maxlength="400" placeholder="Ask about this part, e.g. What happens if it is damaged?">
+                  <label class="field">Ask about this part<input id="model-question" maxlength="400"></label>
                   <input id="model-language" list="language-options" value="English" aria-label="Answer language">
                   <button class="secondary-button" type="submit">Ask</button>
                 </form>
@@ -1497,8 +1512,8 @@
         <label class="check-line"><input type="radio" name="consent-adult" value="no"> I am under 18</label>
         <div id="consent-guardian" class="hidden">
           <p class="fine-print">A parent or guardian must agree before you use Research Assistant.</p>
-          <input id="guardian-name" maxlength="120" placeholder="Parent or guardian's name">
-          <input id="guardian-email" type="email" maxlength="254" placeholder="Their email">
+          <label class="field">Parent or guardian's name<input id="guardian-name" maxlength="120"></label>
+          <label class="field">Their email<input id="guardian-email" type="email" maxlength="254"></label>
           <label class="check-line"><input type="checkbox" id="guardian-agrees"> My parent or guardian has read the notice and agrees.</label>
         </div>
       </fieldset>
@@ -1547,6 +1562,6 @@
     <option value="Persian"></option>
     <option value="Swahili"></option>
   </datalist>
-  <script src="/static/app.js?v=20261230-admin4"></script>
+  <script src="/static/app.js?v=20261230-access4"></script>
 </body>
 </html>

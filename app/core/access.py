@@ -1,70 +1,32 @@
-"""Who may sign in: set by admins on the Admin page, per kind of user.
+"""Who may use the tool: each account is approved, pending or rejected by a Kairoz admin.
 
-Each of students, teachers and researchers has a mode:
-    open      anyone can sign in (a new account is approved at its first sign-in)
-    approval  accounts an admin approved can sign in; a new account waits until an admin approves it
-    closed    nobody of this kind can sign in (signed-in sessions stop at their next request)
-Until an admin chooses, every kind uses SIGNIN_ACCESS_DEFAULT ("approval").
+    pending   a new account. It can sign in only to give its details and see that it is waiting;
+              every tool is closed to it until an admin approves it.
+    approved  can use the tool.
+    rejected  cannot sign in (no sign-in code is sent).
 
-The Kairoz team (emails in ADMIN_EMAILS) can always sign in, in every workspace.
+The Kairoz team (emails in ADMIN_EMAILS) is always approved. Accounts that existed before approval
+was added are approved. Admins change an account's status on the Admin page (Users).
 
-Each account has users.access: "approved", "pending" (waiting for an admin) or "declined". Accounts
-that existed before this setting are "approved". Switching one account off is users.is_active.
+SIGNIN_APPROVAL_REQUIRED=false approves new accounts at once (for local testing only).
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 from fastapi import HTTPException
-from sqlalchemy.orm import Session
 
 from app.core.config import settings
 
-KINDS = ("student", "teacher", "researcher")
-MODES = ("open", "approval", "closed")
-KEY = "signin_access"
-LABELS = {"student": "students", "teacher": "teachers", "researcher": "researchers"}
+STATUSES = ("pending", "approved", "rejected")
+LABELS = {"pending": "Pending", "approved": "Approved", "rejected": "Rejected"}
+
+WAITING = "Your request to use the tool is waiting for a Kairoz admin to approve it."
+REJECTED = "Your request to use the tool was not approved. Please contact Kairoz if you think this is a mistake."
+SWITCHED_OFF = "This account is switched off. Please contact Kairoz."
 
 
-def default_mode() -> str:
-    mode = (settings.signin_access_default or "approval").strip().lower()
-    return mode if mode in MODES else "approval"
-
-
-def modes(db: Session) -> dict[str, str]:
-    from app.core.models import AppSetting
-
-    row = db.get(AppSetting, KEY)
-    saved = row.value if row and isinstance(row.value, dict) else {}
-    return {kind: saved.get(kind) if saved.get(kind) in MODES else default_mode() for kind in KINDS}
-
-
-def set_modes(db: Session, changes: dict[str, str], *, by: str) -> dict[str, str]:
-    from app.core.models import AppSetting
-
-    current = modes(db)
-    for kind, mode in changes.items():
-        if kind not in KINDS or mode not in MODES:
-            raise HTTPException(status_code=422, detail="Choose open, approval or closed for students, teachers "
-                                                        "or researchers.")
-        current[kind] = mode
-    row = db.get(AppSetting, KEY)
-    if row is None:
-        row = AppSetting(key=KEY, value=current, updated_by=by)
-        db.add(row)
-    else:
-        row.value, row.updated_by, row.updated_at = dict(current), by, datetime.now(UTC)
-    db.commit()
-    return current
-
-
-def kind_of(role: str, portal: str) -> str:
-    from app.core.auth import is_student
-
-    if is_student(role):
-        return "student"
-    return "researcher" if portal == "researcher" else "teacher"
+def approval_required() -> bool:
+    return bool(settings.signin_approval_required)
 
 
 def is_team(email: str) -> bool:
@@ -73,30 +35,50 @@ def is_team(email: str) -> bool:
     return (email or "").strip().lower() in admin_emails()
 
 
-def closed_message(kind: str) -> str:
-    return f"Sign-in for {LABELS[kind]} is closed for now. Please try again later or contact Kairoz."
+def status_of(user) -> str:
+    """approved, pending or rejected ("declined" from the earlier version counts as rejected)."""
+    if is_team(user.email):
+        return "approved"
+    status = (getattr(user, "access", "") or "approved").lower()
+    return "rejected" if status == "declined" else status if status in STATUSES else "approved"
 
 
-WAITING = "Your request to join has been sent. You can sign in once a Kairoz admin approves it."
-DECLINED = "Your request to join was not approved. Please contact Kairoz if you think this is a mistake."
-SWITCHED_OFF = "This account is switched off. Please contact Kairoz."
+def new_account_status(email: str) -> str:
+    return "approved" if is_team(email) or not approval_required() else "pending"
 
 
-def check(db: Session, user, *, kind: str, signing_in: bool = False) -> None:
-    """Raise 403 with a plain message if this account may not use this kind of workspace now.
-    On a sign-in in "open" mode, a waiting account is approved."""
+def check_can_sign_in(user) -> None:
+    """Before a sign-in code: rejected and switched-off accounts get none. Pending ones do, so they
+    can give their details and see that they are waiting."""
     if is_team(user.email):
         return
-    mode = modes(db)[kind]
-    if mode == "closed":
-        raise HTTPException(status_code=403, detail=closed_message(kind))
     if not user.is_active:
         raise HTTPException(status_code=403, detail=SWITCHED_OFF)
-    status = getattr(user, "access", "approved") or "approved"
-    if status == "declined":
-        raise HTTPException(status_code=403, detail=DECLINED)
-    if status == "pending":
-        if mode == "open" and signing_in:
+    if status_of(user) == "rejected":
+        raise HTTPException(status_code=403, detail=REJECTED)
+
+
+def check(user) -> None:
+    """Every request to a tool: only approved, switched-on accounts pass (and the Kairoz team)."""
+    check_can_sign_in(user)
+    if not is_team(user.email) and status_of(user) == "pending":
+        if not approval_required():
             user.access = "approved"
             return
         raise HTTPException(status_code=403, detail=WAITING)
+
+
+def decision_email(status: str, name: str, sign_in_url: str) -> tuple[str, str] | None:
+    """(subject, body) of the email a user gets when an admin approves or rejects them."""
+    hello = f"Hello {name.split()[0]}," if (name or "").strip() else "Hello,"
+    if status == "approved":
+        body = (f"{hello}\n\nA Kairoz admin has approved your request. You can now sign in and use the "
+                f"Research Assistant:\n\n{sign_in_url}\n\nSign in with this email address; we will send you a "
+                "one-time code.\n\nKairoz Corporation")
+        return "Your Research Assistant access is approved", body
+    if status == "rejected":
+        body = (f"{hello}\n\nA Kairoz admin has looked at your request to use the Research Assistant and "
+                "has not approved it, so you cannot sign in for now.\n\nIf you think this is a mistake, "
+                "please contact the Kairoz team.\n\nKairoz Corporation")
+        return "Your Research Assistant request", body
+    return None

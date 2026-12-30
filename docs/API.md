@@ -465,16 +465,18 @@ GET  /api/admin/overview            admin sign-in only (portal "admin", ADMIN_EM
 GET  /api/admin/users               every account: details, kind, sign-ins, work by tool, running/failed, status
 GET  /api/admin/users/{id}          one account: details, this month's use, Deep Search today, latest work
 POST /api/admin/users/{id}/active   {"active": false} switches an account off (not admin accounts)
-POST /api/admin/users/{id}/access   {"decision": "approve" | "decline"} for an account waiting to join
-GET  /api/admin/access              {"modes": {"student", "teacher", "researcher"}, "default", "waiting"}
-POST /api/admin/access              {"student": "open" | "approval" | "closed", ...} or {"all": "closed"}
+POST /api/admin/users/{id}/access   {"decision": "approve" | "reject" | "pending"} -> {"access", "email": "sent" |
+                                    "not_set_up" | "none"} (approved and rejected users are emailed)
+GET  /api/admin/access              {"counts": {"pending", "approved", "rejected"}, "approval_required"}
 POST /api/auth/portal               {"portal": "teacher" | "researcher"}; admins also "student"
 GET  /privacy                       privacy notice
 GET  /health/ready                  database check
 GET  /metrics                       Prometheus text; needs "Authorization: Bearer <METRICS_TOKEN>" (404 otherwise)
 ```
 
-`/api/auth/request-otp` and `/api/auth/verify` take `"portal": "admin"` for the admin sign-in (403 for emails not on `ADMIN_EMAILS`). `/api/auth/verify`, `/api/auth/me` and `/api/auth/portal` also return `admin`, `needs_profile`, `missing_details`, `name` and `needs_name`
+`/api/auth/request-otp` and `/api/auth/verify` take `"portal": "admin"` for the admin sign-in (403 for emails not on `ADMIN_EMAILS`). `/api/auth/verify`, `/api/auth/me` and `/api/auth/portal` also return `admin`, `access` ("approved", "pending" or "rejected"; pending accounts may only call
+`/api/auth/me`, `/api/account` and `/api/account/profile` until approved), `needs_profile`,
+`missing_details`, `name` and `needs_name`
 (true until a name is saved). Names may be in any script; digits, links and symbols are refused
 (422), and a leading Prof., Dr., Mr. or Ms. is removed because greetings add the title. Every
 `/api/...` response that sets no caching of its own is sent with `Cache-Control: no-store`.

@@ -157,9 +157,9 @@ class Settings(BaseSettings):
     # 0 = no daily limit. The day starts at midnight at this offset from UTC (330 = India time).
     # Framework projects go straight from the problem statement to the report (no expected outcome,
     # no questions, no brief to confirm, no word limit). False brings back the questions and brief.
-    # Who may sign in until an admin chooses on the Admin page (app/core/access.py): "open" (anyone),
-    # "approval" (new accounts wait for an admin) or "closed". The Kairoz team can always sign in.
-    signin_access_default: str = "approval"
+    # New accounts (everyone not in ADMIN_EMAILS) wait until a Kairoz admin approves them on the Admin
+    # page (app/core/access.py). false approves them at once: for local testing only.
+    signin_approval_required: bool = True
     deep_research_direct: bool = True
     # Automatic fix rounds after the final review (framework engine). Reports go to the user even
     # with open points, so one round is enough; each round costs about US$0.20.

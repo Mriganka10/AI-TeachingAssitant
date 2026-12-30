@@ -186,7 +186,6 @@ function applyPortalText() {
   $("#auth-title").textContent = text.title;
   $("#auth-intro").textContent = text.intro;
   const student = currentPortal() === "student";
-  $("#email").placeholder = ADMIN_LOGIN ? "you@kairoz.example" : student ? "you@example.com" : "professor@university.edu";
   $("#email-label").textContent = ADMIN_LOGIN ? "Kairoz email" : student ? "Email address" : "Institutional email";
   $(".portal-switch").classList.toggle("hidden", ADMIN_LOGIN);
   $("#open-register").classList.toggle("hidden", ADMIN_LOGIN);
@@ -459,9 +458,48 @@ function nameFromEmail(email) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+// A new account waiting for a Kairoz admin: details first, then the waiting card.
+function showWaiting(user) {
+  $("#workspace").classList.add("hidden");
+  $("#login").classList.remove("hidden");
+  ["#otp-request", "#otp-verify", "#email-register", ".portal-switch", "#admin-signin-link", "#user-signin-link"]
+    .forEach((selector) => $(selector).classList.add("hidden"));
+  $("#auth-eyebrow").textContent = "WAITING FOR APPROVAL";
+  $("#auth-title").textContent = user.name ? `Thank you, ${user.name.split(" ")[0]}` : "Thank you";
+  $("#auth-intro").textContent = "";
+  setAuthMessage("");
+  $("#waiting-email").textContent = user.email;
+  $("#waiting-note").textContent = "";
+  $("#waiting-card").classList.remove("hidden");
+}
+
+$("#waiting-check").onclick = async () => {
+  try {
+    const user = await api("/api/auth/me");
+    if (user.access === "approved") {
+      $("#waiting-card").classList.add("hidden");
+      history.replaceState(null, "", "/");
+      location.reload();
+      return;
+    }
+    $("#waiting-note").textContent = user.access === "rejected"
+      ? "Your request was not approved. Please contact Kairoz."
+      : `Still waiting. Checked at ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.`;
+  } catch (error) {
+    $("#waiting-note").textContent = error.message;
+  }
+};
+$("#waiting-details").onclick = () => askForProfile(state.me);
+$("#waiting-signout").onclick = () => signOut();
+
 function showWorkspace(user) {
   forgetOtherAccount(user.email);
   state.me = user;
+  if (user.access === "pending") {
+    if (user.needs_profile || user.needs_name) askForProfile(user);
+    else showWaiting(user);
+    return;
+  }
   // First the name (asked once), then the privacy notice and, for learners, age / guardian consent.
   if (user.needs_profile || user.needs_name) askForProfile(user);
   else checkAccount();
@@ -783,14 +821,6 @@ async function refreshCreate() {
     state.prefillTopic = "";
   }
   $("#submit-lesson span").textContent = submitLabel();
-  $("#teach-topic").placeholder = isStudent()
-    ? "e.g. How can Axis Bank grow its NRI banking and design new products and services for global Indians?"
-    : "e.g. Time value of money";
-  $("#teach-course").placeholder = isStudent() ? "e.g. MBA Marketing" : "e.g. MBA Finance";
-  $("#teach-audience").placeholder = isStudent() ? "e.g. First-year MBA student" : "e.g. First-year MBA students";
-  $("#teach-instructions").placeholder = isStudent()
-    ? "What you need it for and what to cover"
-    : "Must-cover points, examples you like, assessment style, things to leave out";
   if (isStudent()) {
     // Students have no course-material library; their study packs use the topic and web sources.
     $("#teach-topic").focus();
@@ -1965,7 +1995,7 @@ function renderEquation(job, elapsedSeconds) {
     const tried = attempts[String(index)];
     return `<li>${mathBlock(item)}
       ${mine ? `<form class="practice-check" data-practice="${index}">
-        <input maxlength="200" placeholder="Your answer, e.g. x = 3, 4" value="${escapeHtml(tried?.answer || "")}" aria-label="Your answer to practice problem ${index + 1}">
+        <input maxlength="200" value="${escapeHtml(tried?.answer || "")}" aria-label="Your answer to practice problem ${index + 1}">
         <button class="secondary-button" type="submit">Check</button></form>
         <p class="practice-result ${tried ? (tried.correct ? "right" : "wrong") : "hidden"}" data-practice-result="${index}">${tried ? practiceText(tried) : ""}</p>` : ""}
       <details><summary>Show answer</summary><span>${escapeHtml(item.answer)}</span></details></li>`;
@@ -1997,7 +2027,7 @@ function renderEquation(job, elapsedSeconds) {
       <h3>Still stuck? Ask about this solution</h3>
       <div id="maths-replies">${followups.filter((item) => item.step === null || item.step === undefined).map(followUpHtml).join("")}</div>
       <form id="maths-ask-form" class="inline-form">
-        <input id="maths-ask-input" maxlength="600" placeholder="e.g. Why do we divide both sides by 2?, Can I solve it another way?">
+        <input id="maths-ask-input" maxlength="600">
         <button class="primary-button inline" type="submit">Ask</button>
       </form></div>` : ""}
     <div class="preview-grid">
@@ -2118,12 +2148,12 @@ wireDropZone($("#grade-drop"), $("#grade-files"), syncGradeFiles);
 function paperRow(item = {}, index = 0) {
   return `<li class="paper-row">
     <div class="paper-row-top"><input class="paper-number" maxlength="12" value="${escapeHtml(item.number || String(index + 1))}" aria-label="Question number">
-      <textarea class="paper-question" maxlength="8000" rows="2" placeholder="The question as students saw it">${escapeHtml(item.question || "")}</textarea>
+      <textarea class="paper-question" maxlength="8000" rows="2">${escapeHtml(item.question || "")}</textarea>
       <label class="paper-marks"><input type="number" min="1" max="1000" value="${item.marks || 5}" aria-label="Marks"><span>marks</span></label>
       <button class="icon-text" type="button" data-paper-remove aria-label="Remove question">×</button></div>
     <details class="paper-more" ${item.model_answer || item.rubric ? "open" : ""}><summary>Model answer and marking scheme <span class="optional">optional</span></summary>
-      <div class="field-row"><textarea class="paper-model" maxlength="8000" rows="2" placeholder="Model answer">${escapeHtml(item.model_answer || "")}</textarea>
-        <textarea class="paper-rubric" maxlength="8000" rows="2" placeholder="e.g. Definition 2 marks; example 3 marks">${escapeHtml(item.rubric || "")}</textarea></div></details>
+      <div class="field-row"><textarea class="paper-model" maxlength="8000" rows="2">${escapeHtml(item.model_answer || "")}</textarea>
+        <textarea class="paper-rubric" maxlength="8000" rows="2">${escapeHtml(item.rubric || "")}</textarea></div></details>
   </li>`;
 }
 
@@ -3024,9 +3054,9 @@ function questionEditor(question, index) {
   let body;
   if (kind === "number") {
     body = `<div class="number-fields">
-      <label class="field">Correct answer <input class="number-value" inputmode="decimal" maxlength="30" value="${question.value ?? ""}" placeholder="e.g. 9.8"></label>
+      <label class="field">Correct answer <input class="number-value" inputmode="decimal" maxlength="30" value="${question.value ?? ""}"></label>
       <label class="field"><span class="label-line">Allowed error <span class="optional">±</span></span><input class="number-tolerance" inputmode="decimal" maxlength="20" value="${question.tolerance || 0}"></label>
-      <label class="field"><span class="label-line">Unit <span class="optional">optional</span></span><input class="number-unit" maxlength="30" value="${escapeHtml(question.unit || "")}" placeholder="e.g. m/s²"></label>
+      <label class="field"><span class="label-line">Unit <span class="optional">optional</span></span><input class="number-unit" maxlength="30" value="${escapeHtml(question.unit || "")}"></label>
     </div><small class="field-hint">Students type a number. Answers within the allowed error count as right.</small>`;
   } else {
     const fixed = kind === "true_false";
@@ -3500,17 +3530,17 @@ state.account = null;
 // Sign-up details, by kind of account (app/core/profile.py). Asked once after sign-in.
 const PROFILE_FIELDS = {
   staff: [
-    ["department", "Department", "e.g. Commerce and Management", "text"],
-    ["mobile", "Mobile number", "e.g. 98765 43210", "tel"],
-    ["experience", "Years of experience", "e.g. 7", "number"],
-    ["experience_details", "Your experience", "e.g. 7 years teaching corporate finance at an MBA school, and 3 years in banking", "textarea"],
+    ["department", "Department", "text"],
+    ["mobile", "Mobile number", "tel"],
+    ["experience", "Years of experience", "number"],
+    ["experience_details", "Your experience", "textarea"],
   ],
   student: [
-    ["course", "Course", "e.g. MBA", "text"],
-    ["batch", "Batch", "e.g. 2025 to 2027", "text"],
-    ["specialisation", "Specialisation", "e.g. Finance", "text"],
-    ["cgpa", "CGPA (out of 10)", "e.g. 8.2", "number"],
-    ["mobile", "Mobile number", "e.g. 98765 43210", "tel"],
+    ["course", "Course", "text"],
+    ["batch", "Batch", "text"],
+    ["specialisation", "Specialisation", "text"],
+    ["cgpa", "CGPA (out of 10)", "number"],
+    ["mobile", "Mobile number", "tel"],
   ],
   admin: [],
 };
@@ -3524,20 +3554,20 @@ function profileKind(user) {
 function profileFieldsHtml(user, profile, prefix) {
   const kind = profileKind(user);
   const value = (key) => escapeHtml((profile || {})[key] || "");
-  const field = ([key, label, placeholder, type]) => {
+  const field = ([key, label, type]) => {
     const optional = kind === "student" && (key === "specialisation" || key === "cgpa");
     const attrs = type === "number" ? (key === "cgpa" ? 'inputmode="decimal" step="0.01" min="0" max="10"' : 'inputmode="decimal" step="0.5" min="0" max="60"')
       : type === "tel" ? 'inputmode="tel" autocomplete="tel" maxlength="20"' : 'maxlength="200"';
     if (type === "textarea") {
       return `<label class="field profile-wide">${escapeHtml(label)}
-        <textarea id="${prefix}-${key}" data-profile="${key}" rows="3" maxlength="1000" required placeholder="${escapeHtml(placeholder)}">${value(key)}</textarea></label>`;
+        <textarea id="${prefix}-${key}" data-profile="${key}" rows="3" maxlength="1000" required>${value(key)}</textarea></label>`;
     }
     return `<label class="field"><span class="label-line">${escapeHtml(label)}${optional ? ' <span class="optional">or the other</span>' : ""}</span>
-      <input id="${prefix}-${key}" data-profile="${key}" type="${type}" ${attrs} placeholder="${escapeHtml(placeholder)}" value="${value(key)}" ${optional ? "" : "required"}></label>`;
+      <input id="${prefix}-${key}" data-profile="${key}" type="${type}" ${attrs} value="${value(key)}" ${optional ? "" : "required"}></label>`;
   };
   return `
     <label class="field">Name<input id="${prefix}-name" data-profile="name" maxlength="80" autocomplete="name" required
-      placeholder="${kind === "student" ? "e.g. Riya Das" : "e.g. Sameer Sharma"}" value="${escapeHtml(user.name || "")}"></label>
+      value="${escapeHtml(user.name || "")}"></label>
     <label class="field">Email<input value="${escapeHtml(user.email || "")}" disabled aria-readonly="true"></label>
     <div class="profile-grid">${PROFILE_FIELDS[kind].map(field).join("")}</div>`;
 }
@@ -3715,8 +3745,10 @@ $("#delete-account").onclick = async () => {
   }
 };
 
-// Admin (admin sign-in only): every account with its details and work, and the service overview.
-const admin = { users: [], query: "", kind: "all", open: "" };
+// Admin (admin sign-in only): every account with its details, by status (pending, approved,
+// rejected), and the service overview.
+const admin = { users: [], query: "", status: "pending", open: "", note: "" };
+const ACCESS_TABS = [["pending", "Pending"], ["approved", "Approved"], ["rejected", "Rejected"]];
 
 function adminTab() {
   return $('input[name="admin-tab"]:checked')?.value || "users";
@@ -3730,27 +3762,21 @@ async function refreshAdmin() {
   try {
     const data = await api("/api/admin/users");
     admin.users = data.users;
-    const t = data.totals;
     body.innerHTML = `
-      ${adminSigninPanel(data.signin, t.waiting)}
-      <div class="counts panel"><div><strong>${t.users}</strong><small>Accounts</small></div>
-        <div><strong>${t.students}</strong><small>Students</small></div>
-        <div><strong>${t.staff}</strong><small>Teachers and researchers</small></div>
-        <div><strong>${t.waiting}</strong><small>Waiting for approval</small></div>
-        <div><strong>${t.switched_off}</strong><small>Switched off</small></div></div>
       <div class="panel admin-users">
-        <div class="admin-filter">
-          <input id="admin-search" type="search" placeholder="Search by name, email, department, course or mobile" value="${escapeHtml(admin.query)}" aria-label="Search accounts">
-          <select id="admin-kind" aria-label="Kind of account">
-            <option value="all">All accounts</option><option value="student">Students</option><option value="staff">Teachers and researchers</option>
-            <option value="waiting">Waiting for approval</option><option value="incomplete">Details missing</option></select>
+        <div class="admin-users-head"><div><h3>Users</h3>
+          <p class="field-hint">New users can only use the tool after you approve them. Kairoz admins are always approved.</p></div></div>
+        <div class="access-tabs" role="tablist" aria-label="Users by status">
+          ${ACCESS_TABS.map(([status, label]) => `<button type="button" role="tab" class="access-tab tab-${status}" data-access-tab="${status}"
+            aria-selected="${admin.status === status}">${label} <b>${data.totals[status] || 0}</b></button>`).join("")}
         </div>
+        ${admin.note ? `<p class="admin-note" role="status">${escapeHtml(admin.note)}</p>` : ""}
+        <label class="field admin-search-field">Search
+          <input id="admin-search" type="search" value="${escapeHtml(admin.query)}"></label>
         <div id="admin-user-list"></div>
       </div>
       <div id="admin-user-detail"></div>`;
-    $("#admin-kind").value = admin.kind;
     $("#admin-search").oninput = (event) => { admin.query = event.target.value; renderAdminUsers(); };
-    $("#admin-kind").onchange = (event) => { admin.kind = event.target.value; renderAdminUsers(); };
     renderAdminUsers();
     if (admin.open) openAdminUser(admin.open);
   } catch (error) {
@@ -3764,35 +3790,66 @@ function formatMobile(value) {
   return m ? `+91 ${m[1]} ${m[2]}` : String(value || "");
 }
 
+// The person's details in one line: course and batch, or department and experience.
 function adminDetails(u) {
   const p = u.profile || {};
-  if (u.kind === "student") {
-    return [p.course, p.batch, p.specialisation, p.cgpa ? `CGPA ${p.cgpa}` : ""].filter(Boolean).join(", ");
-  }
-  return [p.department, p.experience ? `${p.experience} years` : "", p.experience_details].filter(Boolean).join(", ");
+  return [p.course, p.batch, p.specialisation, p.cgpa ? `CGPA ${p.cgpa}` : "", p.department,
+    p.experience ? `${p.experience} years` : "", p.experience_details].filter(Boolean).join(", ");
 }
 
 function renderAdminUsers() {
+  $$("[data-access-tab]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.accessTab === admin.status)));
   const q = admin.query.trim().toLowerCase();
-  const shown = admin.users.filter((u) => {
-    if (admin.kind === "waiting") { if (u.access !== "pending") return false; }
-    else if (admin.kind === "incomplete" ? u.details_complete : admin.kind !== "all" && u.kind !== admin.kind) return false;
-    if (!q) return true;
-    return [u.name, u.email, u.profile?.mobile, ...Object.values(u.profile || {})].join(" ").toLowerCase().includes(q);
-  });
+  const shown = admin.users.filter((u) => u.access === admin.status && (!q
+    || [u.name, u.email, ...Object.values(u.profile || {})].join(" ").toLowerCase().includes(q)));
   const work = (u) => Object.entries(u.work || {}).map(([kind, count]) => `${escapeHtml(kind)} ${count}`).join(", ");
+  const empty = { pending: "Nobody is waiting for approval.", approved: "No approved users yet.", rejected: "Nobody has been rejected." };
   $("#admin-user-list").innerHTML = shown.length ? `<table class="simple-table admin-table"><thead><tr>
-      <th>Name</th><th>Kind</th><th>Details</th><th>Mobile</th><th>Last sign-in</th><th>Work</th><th>Status</th></tr></thead><tbody>
+      <th>Name</th><th>Details</th><th>Mobile</th><th>${admin.status === "pending" ? "Asked" : "Last sign-in"}</th><th>Work</th><th></th></tr></thead><tbody>
       ${shown.map((u) => `<tr data-admin-user="${escapeHtml(u.id)}" tabindex="0" class="${admin.open === u.id ? "current" : ""}">
-        <td><strong>${escapeHtml(u.name || "No name yet")}</strong><small>${escapeHtml(u.email)}</small></td>
-        <td>${escapeHtml(u.kind === "student" ? "Student" : "Teacher, researcher")}${u.is_admin ? " <em>admin</em>" : ""}</td>
-        <td>${escapeHtml(adminDetails(u)) || (u.details_complete ? "" : '<span class="muted">Not given yet</span>')}</td>
+        <td><strong>${escapeHtml(u.name || "No name yet")}</strong>${u.is_admin ? " <em>admin</em>" : ""}<small>${escapeHtml(u.email)}</small></td>
+        <td>${escapeHtml(adminDetails(u)) || (u.is_admin ? '<span class="muted">Kairoz team</span>' : '<span class="muted">Not given yet</span>')}</td>
         <td class="nowrap">${escapeHtml(formatMobile(u.profile?.mobile))}</td>
-        <td>${u.last_sign_in_at ? formatDate(u.last_sign_in_at) : '<span class="muted">Never</span>'}</td>
-        <td>${work(u) || '<span class="muted">None yet</span>'}${u.running ? `<small>${u.running} running</small>` : ""}${u.failed ? `<small class="bad">${u.failed} failed</small>` : ""}</td>
-        <td>${adminAccess(u)}</td></tr>`).join("")}
-      </tbody></table>` : '<p class="empty">No accounts match.</p>';
+        <td class="nowrap">${admin.status === "pending" ? formatDate(u.joined_at)
+          : u.last_sign_in_at ? formatDate(u.last_sign_in_at) : '<span class="muted">Never</span>'}</td>
+        <td>${work(u) || '<span class="muted">None</span>'}</td>
+        <td class="nowrap">${adminAccessButtons(u)}</td></tr>`).join("")}
+      </tbody></table>` : `<p class="empty">${empty[admin.status]}</p>`;
 }
+
+// Pending: Approve or Reject. Approved: Reject. Rejected: Approve. Kairoz admins: none.
+function adminAccessButtons(u) {
+  if (u.is_admin) return "";
+  const button = (decision, label, kind) => `<button class="${kind} small" type="button" data-admin-decide="${decision}"
+    data-id="${escapeHtml(u.id)}" data-email="${escapeHtml(u.email)}">${label}</button>`;
+  if (u.access === "pending") return `<span class="admin-decide">${button("approve", "Approve", "primary-button")}${button("reject", "Reject", "secondary-button")}</span>`;
+  if (u.access === "approved") return `<span class="admin-decide">${button("reject", "Reject", "secondary-button")}</span>`;
+  return `<span class="admin-decide">${button("approve", "Approve", "primary-button")}</span>`;
+}
+
+document.addEventListener("click", async (event) => {
+  const tab = event.target.closest("[data-access-tab]");
+  const decide = event.target.closest("[data-admin-decide]");
+  if (tab) {
+    admin.status = tab.dataset.accessTab;
+    renderAdminUsers();
+    return;
+  }
+  if (!decide) return;
+  event.stopPropagation();
+  const { adminDecide, id, email } = decide.dataset;
+  if (adminDecide === "reject" && !confirm(`Reject ${email}? They will not be able to sign in, and are signed out if they are using the tool now.`)) return;
+  try {
+    const result = await api(`/api/admin/users/${encodeURIComponent(id)}/access`, { method: "POST", body: JSON.stringify({ decision: adminDecide }) });
+    const done = { approved: "Approved", rejected: "Rejected", pending: "Moved back to pending" }[result.access];
+    admin.note = result.email === "sent" ? `${done}: ${email} has been sent an email.`
+      : result.email === "not_set_up" ? `${done}: email is not set up on this server, so please let ${email} know yourself.`
+        : `${done}: ${email}.`;
+    refreshAdmin();
+  } catch (error) {
+    alert(error.message);
+  }
+}, true);
 
 document.addEventListener("click", (event) => {
   if (event.target.closest("[data-admin-decide]")) return;
@@ -3820,11 +3877,11 @@ async function openAdminUser(id) {
     const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
     box.innerHTML = `<div class="panel admin-user">
       <div class="admin-user-head"><div><h3>${escapeHtml(u.name || "No name yet")}</h3>
-        <small>${escapeHtml(u.email)}, ${escapeHtml(u.kind_label)}${u.is_admin ? ", admin" : ""}</small></div>
-        ${u.is_admin ? "" : `<button class="${u.is_active ? "danger-button" : "secondary-button"}" type="button" data-admin-active="${u.is_active ? "off" : "on"}">${u.is_active ? "Switch off this account" : "Switch this account on again"}</button>`}</div>
+        <small>${escapeHtml(u.email)}${u.is_admin ? ", Kairoz admin" : ""}</small></div>
+        ${adminAccessButtons(u)}</div>
       <dl class="admin-facts">
         ${(u.is_admin && !Object.values(p).some(Boolean) ? [] : labels).map(([key, label]) => `<dt>${label}</dt><dd>${escapeHtml(key === "mobile" ? formatMobile(p[key]) : p[key] || "") || '<span class="muted">Not given</span>'}</dd>`).join("")}
-        <dt>Access</dt><dd>${adminAccess(u)}</dd>
+        <dt>Status</dt><dd>${{ pending: "Pending", approved: "Approved", rejected: "Rejected" }[u.access] || u.access}</dd>
         <dt>Joined</dt><dd>${formatDate(u.joined_at)}</dd>
         <dt>Last sign-in</dt><dd>${u.last_sign_in_at ? formatDate(u.last_sign_in_at) : "Never"}</dd>
         <dt>Signed in now</dt><dd>${u.signed_in_sessions ? `Yes (${u.signed_in_sessions})` : "No"}</dd>
@@ -3836,83 +3893,10 @@ async function openAdminUser(id) {
         ${u.recent_work.map((w) => `<tr><td>${formatDate(w.started_at)}</td><td>${escapeHtml(w.kind)}</td><td>${escapeHtml(w.subject || "")}</td>
           <td>${escapeHtml(adminStatus(w))}${w.error ? `<small class="bad">${escapeHtml(w.error)}</small>` : ""}</td></tr>`).join("")}</tbody></table>`
         : '<p class="empty">No work yet.</p>'}</div>`;
-    const toggle = box.querySelector("[data-admin-active]");
-    if (toggle) toggle.onclick = async () => {
-      const on = toggle.dataset.adminActive === "on";
-      if (!on && !confirm(`Switch off ${u.email}? They will be signed out and cannot sign in until an admin switches the account on again.`)) return;
-      try {
-        await api(`/api/admin/users/${encodeURIComponent(u.id)}/active`, { method: "POST", body: JSON.stringify({ active: on }) });
-        refreshAdmin();
-      } catch (error) {
-        alert(error.message);
-      }
-    };
   } catch (error) {
     box.innerHTML = `<div class="panel"><p class="empty">${escapeHtml(error.message)}</p></div>`;
   }
 }
-
-// Status cell: waiting accounts get Approve and Decline buttons.
-function adminAccess(u) {
-  if (!u.is_active) return '<b class="bad">Switched off</b>';
-  if (u.access === "pending") {
-    return `<b class="waiting">Waiting for approval</b><span class="admin-decide">
-      <button class="primary-button small" type="button" data-admin-decide="approve" data-id="${escapeHtml(u.id)}">Approve</button>
-      <button class="secondary-button small" type="button" data-admin-decide="decline" data-id="${escapeHtml(u.id)}">Decline</button></span>`;
-  }
-  if (u.access === "declined") {
-    return `<b class="bad">Declined</b><span class="admin-decide"><button class="secondary-button small" type="button" data-admin-decide="approve" data-id="${escapeHtml(u.id)}">Approve</button></span>`;
-  }
-  return u.details_complete ? "Active" : "Active, details missing";
-}
-
-const SIGNIN_MODES = [["open", "Open", "Anyone can sign in"], ["approval", "Approval", "New people wait for an admin"],
-  ["closed", "Closed", "Nobody can sign in"]];
-
-// Who can sign in, per kind of user, and for all at once. The Kairoz team can always sign in.
-function adminSigninPanel(modes, waiting) {
-  const row = (kind, label) => `<div class="signin-row"><strong>${label}</strong>
-    <div class="signin-modes" role="radiogroup" aria-label="Sign-in for ${label.toLowerCase()}">
-      ${SIGNIN_MODES.map(([mode, name, hint]) => `<button type="button" class="${modes[kind] === mode ? "active" : ""} mode-${mode}"
-        data-signin-kind="${kind}" data-signin-mode="${mode}" role="radio" aria-checked="${modes[kind] === mode}" title="${hint}">${name}</button>`).join("")}
-    </div></div>`;
-  return `<div class="panel admin-signin"><div class="admin-signin-head"><div><h3>Who can sign in</h3>
-      <p class="field-hint">Open: anyone can sign in. Approval: people who already have access keep it, and new people wait until an admin approves them below. Closed: nobody of that kind can sign in, and anyone signed in is stopped. The Kairoz team can always sign in.</p></div>
-      <div class="signin-all"><span>Set all to</span>${SIGNIN_MODES.map(([mode, name]) => `<button type="button" class="secondary-button small" data-signin-all="${mode}">${name}</button>`).join("")}</div></div>
-    ${row("student", "Students")}${row("teacher", "Teachers")}${row("researcher", "Researchers")}
-    ${waiting ? `<p class="signin-waiting">${waiting === 1 ? "One person is" : `${waiting} people are`} waiting for approval. <button class="text-button" type="button" data-admin-show-waiting>Show them</button></p>` : ""}</div>`;
-}
-
-document.addEventListener("click", async (event) => {
-  const kindButton = event.target.closest("[data-signin-mode]");
-  const allButton = event.target.closest("[data-signin-all]");
-  const decide = event.target.closest("[data-admin-decide]");
-  const showWaiting = event.target.closest("[data-admin-show-waiting]");
-  try {
-    if (kindButton) {
-      const { signinKind, signinMode } = kindButton.dataset;
-      if (signinMode === "closed" && !confirm(`Close sign-in for ${signinKind}s? Anyone of them who is signed in will be stopped at their next step.`)) return;
-      await api("/api/admin/access", { method: "POST", body: JSON.stringify({ [signinKind]: signinMode }) });
-      refreshAdmin();
-    } else if (allButton) {
-      const mode = allButton.dataset.signinAll;
-      if (mode === "closed" && !confirm("Close sign-in for everyone except the Kairoz team?")) return;
-      await api("/api/admin/access", { method: "POST", body: JSON.stringify({ all: mode }) });
-      refreshAdmin();
-    } else if (decide) {
-      event.stopPropagation();
-      await api(`/api/admin/users/${encodeURIComponent(decide.dataset.id)}/access`, { method: "POST",
-        body: JSON.stringify({ decision: decide.dataset.adminDecide }) });
-      refreshAdmin();
-    } else if (showWaiting) {
-      admin.kind = "waiting";
-      renderAdminUsers();
-      $("#admin-kind").value = "waiting";
-    }
-  } catch (error) {
-    alert(error.message);
-  }
-}, true);
 
 function adminStatus(work) {
   if (work.status === "running") return "Running";
@@ -4178,9 +4162,7 @@ async function refreshQuick(id) {
 }
 
 function renderQuickEmpty() {
-  $("#quick-question").placeholder = isStudent()
-    ? "Ask about any topic, assignment or case you are working on"
-    : "Ask about a topic, a concept to explain, or anything you are preparing";
+  $("#quick-question-label").textContent = "Your question";
   $("#quick-conversation").innerHTML = "";
 }
 
@@ -4278,7 +4260,7 @@ function renderThread(thread) {
   $("#quick-conversation").innerHTML = turns.map((turn, index) => quickTurn(turn, index === turns.length - 1)).join("");
   const busy = turns.some((turn) => turn.status === "pending");
   $("#quick-send").disabled = busy;
-  $("#quick-question").placeholder = "Ask a follow-up question";
+  $("#quick-question-label").textContent = "Ask a follow-up question";
   $$(".quick-thread").forEach((row) => row.classList.toggle("active", row.querySelector("a")?.getAttribute("href") === `#/quick/${thread.id}`));
   const lastTurn = $("#quick-conversation").lastElementChild;
   if (lastTurn && busy) lastTurn.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -4493,9 +4475,6 @@ async function refreshDeep(id) {
   // Researchers write papers, grant reports and policy briefs rather than student projects.
   if (isResearcher()) {
     $("#deep-level").value = "Faculty or researcher";
-    $("#deep-org").placeholder = "e.g. Indian private banks, or one company";
-    $("#deep-team").placeholder = "e.g. A. Banerjee and S. Sen";
-    $("#deep-problem").placeholder = "e.g. How do digital onboarding rules affect NRI account opening at Indian private banks?";
   }
   try {
     const all = await api("/api/documents");
@@ -4693,9 +4672,7 @@ function deepQuestions(p) {
     ${qs.map((q) => `<div class="field deep-q"><span><b>${escapeHtml(q.id)}</b> ${escapeHtml(q.text)}</span>
       ${q.what_it_changes ? `<small class="field-hint">Changes: ${escapeHtml(q.what_it_changes)}</small>` : ""}
       ${(q.choices || []).length ? `<div class="quick-chips">${q.choices.map((c) => `<button type="button" class="quick-chip" data-fill="${escapeHtml(q.id)}" data-value="${escapeHtml(c)}">${escapeHtml(c)}</button>`).join("")}</div>` : ""}
-      <textarea rows="2" data-question="${escapeHtml(q.id)}" ${q.id === "Q4" ? "required" : ""} placeholder="${q.id === "Q4"
-        ? (p.audience === "researcher" ? "e.g. Yes, the journal allows AI assistance if it is disclosed; thesis layout, 6,000 words, APA 7"
-          : "e.g. Yes, AI-assisted work is allowed with a statement; standard layout, 3,500 words, APA 7") : ""}">${escapeHtml(q.suggested_answer || "")}</textarea>
+      <textarea rows="2" data-question="${escapeHtml(q.id)}" ${q.id === "Q4" ? "required" : ""}>${escapeHtml(q.suggested_answer || "")}</textarea>
       ${q.id === "Q4" && p.engine_version === "framework" ? `<div class="deep-allowed" role="radiogroup" aria-label="Does your institute allow AI-assisted work?">
         <span>Does your institute allow AI-assisted work?</span>
         <label class="check-row"><input type="radio" name="deep-ai-allowed" value="yes" required> <span>Yes</span></label>
