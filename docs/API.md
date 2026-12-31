@@ -468,7 +468,8 @@ POST /api/admin/users/{id}/active   {"active": false} switches an account off (n
 POST /api/admin/users/{id}/access   {"decision": "approve" | "reject" | "pending"} -> {"access", "email": "sent" |
                                     "not_set_up" | "none"} (approved and rejected users are emailed)
 GET  /api/admin/access              {"counts": {"pending", "approved", "rejected"}, "approval_required"}
-POST /api/auth/portal               {"portal": "teacher" | "researcher"}; admins also "student"
+POST /api/auth/portal               {"portal": "teacher" | "researcher"}; admins also "student"; 403 for
+                                    "teacher" when teaching_allowed is false (pre-approved, not approved)
 GET  /privacy                       privacy notice
 GET  /health/ready                  database check
 GET  /metrics                       Prometheus text; needs "Authorization: Bearer <METRICS_TOKEN>" (404 otherwise)

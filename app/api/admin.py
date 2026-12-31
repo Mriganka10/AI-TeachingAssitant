@@ -76,6 +76,8 @@ def _row(user: User, activity: dict, admins: set[str]) -> dict:
         "kind_label": KINDS[_kind(user.role)], "profile": profile_rules.public(user.role, user.profile),
         "details_complete": not gaps, "missing_details": gaps, "is_active": bool(user.is_active),
         "access": signin_access.status_of(user),
+        # Pre-approved by PREAPPROVED_EMAILS (Student and Research workspaces), not by an admin.
+        "preapproved": signin_access.is_preapproved(user.email) and signin_access.stored_status(user) == "pending",
         "is_admin": user.email.lower() in admins, "joined_at": _when(user.created_at),
         "last_sign_in_at": _when(user.last_login_at), **activity,
     }
@@ -179,7 +181,7 @@ def decide_access(user_id: str, body: AccessDecision, request: Request, backgrou
         raise HTTPException(status_code=404, detail="No such account.")
     if row.email.lower() in admin_emails():
         raise HTTPException(status_code=409, detail="Kairoz admin accounts are set in ADMIN_EMAILS, not here.")
-    changed = signin_access.status_of(row) != status
+    changed = signin_access.stored_status(row) != status
     row.access = status
     row.access_decided_by = user.email
     db.commit()

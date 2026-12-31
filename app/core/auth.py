@@ -110,6 +110,7 @@ class CurrentUser:
     admin: bool = False  # signed in through the admin sign-in, and still on ADMIN_EMAILS
     missing_details: tuple[str, ...] = ()  # sign-up details still to give (app/core/profile.py)
     access: str = "approved"  # approved, pending (waiting for an admin) or rejected (app/core/access.py)
+    teaching_allowed: bool = True  # False for a pre-approved email an admin has not approved for Teaching
 
 
 @dataclass(frozen=True)
@@ -248,7 +249,8 @@ class AuthService:
         admin = portal == ADMIN_PORTAL
         return CurrentUser(user.id, user.email, user.tenant_id, user.role, name=user.full_name or "", admin=admin,
                            missing_details=tuple(missing(user.role, user.full_name, user.profile, admin=admin)),
-                           access=access.status_of(user)), token
+                           access=access.status_of(user, "teacher" if portal == ADMIN_PORTAL else portal),
+                           teaching_allowed=admin or access.status_of(user, "teacher") == "approved"), token
 
     def logout(self, db: Session, token: str | None) -> None:
         if not token:
@@ -529,9 +531,10 @@ def _signed_in(request: Request, db: Session, *, allow_pending: bool) -> Current
 
     if not admin:
         # Rejected or switched off: never. Waiting for approval: only who-am-I, details, sign-out.
-        access.check_can_sign_in(user) if allow_pending else access.check(user)
+        access.check_can_sign_in(user) if allow_pending else access.check(user, portal)
     from app.core.profile import missing
 
     return CurrentUser(user.id, user.email, user.tenant_id, role, portal, user.full_name or "", admin=admin,
                        missing_details=tuple(missing(role, user.full_name, user.profile, admin=admin)),
-                       access=access.status_of(user))
+                       access=access.status_of(user, portal),
+                       teaching_allowed=admin or access.status_of(user, "teacher") == "approved")

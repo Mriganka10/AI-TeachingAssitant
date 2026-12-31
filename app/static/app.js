@@ -387,6 +387,9 @@ function showAdminWorkspaces() {
   const isAdminSession = Boolean(state.me?.admin);
   box.classList.toggle("hidden", !isAdminSession);
   $("#switch-workspace").classList.toggle("hidden-for-admin", isAdminSession);
+  // Pre-approved emails (PREAPPROVED_EMAILS) use Student and Research; Teaching waits for an admin.
+  $("#switch-workspace").classList.toggle("hidden-teaching",
+    !isAdminSession && state.portal === "researcher" && state.me?.teaching_allowed === false);
   box.querySelectorAll("[data-workspace]").forEach((button) => {
     button.classList.toggle("active", button.dataset.workspace === state.portal);
     button.setAttribute("aria-pressed", String(button.dataset.workspace === state.portal));
@@ -3808,7 +3811,7 @@ function renderAdminUsers() {
   $("#admin-user-list").innerHTML = shown.length ? `<table class="simple-table admin-table"><thead><tr>
       <th>Name</th><th>Details</th><th>Mobile</th><th>${admin.status === "pending" ? "Asked" : "Last sign-in"}</th><th>Work</th><th></th></tr></thead><tbody>
       ${shown.map((u) => `<tr data-admin-user="${escapeHtml(u.id)}" tabindex="0" class="${admin.open === u.id ? "current" : ""}">
-        <td><strong>${escapeHtml(u.name || "No name yet")}</strong>${u.is_admin ? " <em>admin</em>" : ""}<small>${escapeHtml(u.email)}</small></td>
+        <td><strong>${escapeHtml(u.name || "No name yet")}</strong>${u.is_admin ? " <em>admin</em>" : ""}${u.preapproved ? ' <em class="tag-pre" title="On PREAPPROVED_EMAILS: Student and Research without approval">pre-approved</em>' : ""}<small>${escapeHtml(u.email)}</small></td>
         <td>${escapeHtml(adminDetails(u)) || (u.is_admin ? '<span class="muted">Kairoz team</span>' : '<span class="muted">Not given yet</span>')}</td>
         <td class="nowrap">${escapeHtml(formatMobile(u.profile?.mobile))}</td>
         <td class="nowrap">${admin.status === "pending" ? formatDate(u.joined_at)
@@ -3824,6 +3827,7 @@ function adminAccessButtons(u) {
   const button = (decision, label, kind) => `<button class="${kind} small" type="button" data-admin-decide="${decision}"
     data-id="${escapeHtml(u.id)}" data-email="${escapeHtml(u.email)}">${label}</button>`;
   if (u.access === "pending") return `<span class="admin-decide">${button("approve", "Approve", "primary-button")}${button("reject", "Reject", "secondary-button")}</span>`;
+  if (u.preapproved) return `<span class="admin-decide">${button("approve", "Approve for Teaching too", "secondary-button")}${button("reject", "Reject", "secondary-button")}</span>`;
   if (u.access === "approved") return `<span class="admin-decide">${button("reject", "Reject", "secondary-button")}</span>`;
   return `<span class="admin-decide">${button("approve", "Approve", "primary-button")}</span>`;
 }
@@ -3882,7 +3886,8 @@ async function openAdminUser(id) {
         ${adminAccessButtons(u)}</div>
       <dl class="admin-facts">
         ${(u.is_admin && !Object.values(p).some(Boolean) ? [] : labels).map(([key, label]) => `<dt>${label}</dt><dd>${escapeHtml(key === "mobile" ? formatMobile(p[key]) : p[key] || "") || '<span class="muted">Not given</span>'}</dd>`).join("")}
-        <dt>Status</dt><dd>${{ pending: "Pending", approved: "Approved", rejected: "Rejected" }[u.access] || u.access}</dd>
+        <dt>Status</dt><dd>${u.preapproved ? "Approved for Student and Research by PREAPPROVED_EMAILS (Teaching needs your approval)"
+          : { pending: "Pending", approved: "Approved", rejected: "Rejected" }[u.access] || u.access}</dd>
         <dt>Joined</dt><dd>${formatDate(u.joined_at)}</dd>
         <dt>Last sign-in</dt><dd>${u.last_sign_in_at ? formatDate(u.last_sign_in_at) : "Never"}</dd>
         <dt>Signed in now</dt><dd>${u.signed_in_sessions ? `Yes (${u.signed_in_sessions})` : "No"}</dd>
