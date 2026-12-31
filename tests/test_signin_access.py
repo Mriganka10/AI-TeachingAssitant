@@ -224,3 +224,75 @@ def test_an_email_that_fails_never_undoes_the_decision(team, monkeypatch) -> Non
         monkeypatch.setattr(smtplib, "SMTP", broken)
         assert admin.post(f"/api/admin/users/{row['id']}/access", json={"decision": "approve"}).json()["access"] == "approved"
         assert person.get("/api/auth/me").json()["access"] == "approved"
+
+
+# ---------------------------------------------------------------------------
+# PREAPPROVED_EMAILS: Student and Research without waiting for an admin
+# ---------------------------------------------------------------------------
+
+def test_a_preapproved_student_goes_straight_in_without_admin_rights(team, monkeypatch) -> None:
+    admin, _ = team
+    email = unique("pre.student")
+    monkeypatch.setattr(settings, "preapproved_emails", f"other@gmail.com, {email.upper()}")
+    with TestClient(app) as person:
+        me = sign_in(person, email, "student").json()
+        assert me["access"] == "approved" and me["admin"] is False
+        assert person.get("/api/deep-research").status_code == 200       # the tools work at once
+        assert person.get("/api/admin/users").status_code == 403         # no admin pages
+    row = find(admin, email)
+    assert row["access"] == "approved" and row["preapproved"] is True
+    assert admin.get("/api/admin/access").json()["counts"]["pending"] == sum(
+        u["access"] == "pending" for u in admin.get("/api/admin/users").json()["users"])
+
+
+def test_a_preapproved_researcher_cannot_open_teaching_until_an_admin_approves(team, monkeypatch) -> None:
+    admin, _ = team
+    email = unique("pre.researcher", "college.edu")
+    monkeypatch.setattr(settings, "preapproved_emails", email)
+    with TestClient(app) as person:
+        me = sign_in(person, email, "researcher").json()
+        assert me["access"] == "approved" and me["teaching_allowed"] is False
+        assert person.post("/api/deep-research", json={"problem_statement": "How may a legacy NBFC grow its business "
+                                                       "in the next five years?", "organisation": "Mahindra Finance",
+                                                       "sector": "PFSI", "level": "Faculty or researcher"}).status_code == 200
+        refused = person.post("/api/auth/portal", json={"portal": "teacher"})
+        assert refused.status_code == 403 and "Teaching workspace needs" in refused.json()["detail"]
+        # An admin approves them: Teaching opens too.
+        row = find(admin, email)
+        assert admin.post(f"/api/admin/users/{row['id']}/access", json={"decision": "approve"}).json()["access"] == "approved"
+        assert person.post("/api/auth/portal", json={"portal": "teacher"}).json()["teaching_allowed"] is True
+        assert person.get("/api/auth/me").json()["access"] == "approved"
+
+
+def test_a_preapproved_email_waits_at_the_teacher_sign_in(team, monkeypatch) -> None:
+    email = unique("pre.teacher", "college.edu")
+    monkeypatch.setattr(settings, "preapproved_emails", email)
+    with TestClient(app) as person:
+        me = sign_in(person, email, "teacher").json()
+        assert me["access"] == "pending"
+        assert person.get("/api/deep-research").status_code == 403
+        # The same account through the Research sign-in goes straight in.
+        assert sign_in(person, email, "researcher").json()["access"] == "approved"
+
+
+def test_an_admin_rejection_beats_the_preapproved_list(team, monkeypatch) -> None:
+    admin, _ = team
+    email = unique("pre.rejected")
+    monkeypatch.setattr(settings, "preapproved_emails", email)
+    with TestClient(app) as person:
+        sign_in(person, email, "student")
+        row = find(admin, email)
+        admin.post(f"/api/admin/users/{row['id']}/access", json={"decision": "reject"})
+        assert person.get("/api/auth/me").status_code == 403
+        assert request_code(person, email, "student").status_code == 403
+
+
+def test_off_the_list_a_preapproved_account_waits_again(team, monkeypatch) -> None:
+    email = unique("pre.removed")
+    monkeypatch.setattr(settings, "preapproved_emails", email)
+    with TestClient(app) as person:
+        sign_in(person, email, "student")
+        assert person.get("/api/deep-research").status_code == 200
+        monkeypatch.setattr(settings, "preapproved_emails", "")
+        assert person.get("/api/deep-research").status_code == 403
+        assert person.get("/api/auth/me").json()["access"] == "pending"

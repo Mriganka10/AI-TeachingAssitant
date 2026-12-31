@@ -317,6 +317,9 @@ codes, with a sign-in link from `PUBLIC_APP_URL`); without an email service it i
 server log, and the admin is told to let the person know.
 Accounts that existed before are approved, and the Kairoz team (`ADMIN_EMAILS`) is always approved.
 `SIGNIN_APPROVAL_REQUIRED=false` approves new users at once, for local testing only.
+Emails in `PREAPPROVED_EMAILS` skip the wait in the Student and Research workspaces only: they
+sign in and use the tools at once, without admin rights; the Teaching workspace still needs an
+admin's approval, and an admin who rejects them shuts them out.
 
 The Kairoz team signs in at `/admin-login`, which only accepts emails in `ADMIN_EMAILS` (set in
 `.env`; restart after a change). An admin session has every tool (Teaching, Research and Student

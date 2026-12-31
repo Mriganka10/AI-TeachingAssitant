@@ -1199,3 +1199,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 
 /* Admin: what happened after Approve or Reject (and whether an email went out) */
 .admin-note { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--indigo); background: var(--desk); }
+
+/* Pre-approved emails (PREAPPROVED_EMAILS): no Teaching switch until an admin approves them */
+.switch-button.hidden-teaching { display: none !important; }
+.admin-table em.tag-pre { background: var(--desk); color: var(--ink); border: 1px solid var(--rule); }

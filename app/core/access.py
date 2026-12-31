@@ -8,6 +8,10 @@
 The Kairoz team (emails in ADMIN_EMAILS) is always approved. Accounts that existed before approval
 was added are approved. Admins change an account's status on the Admin page (Users).
 
+Emails in PREAPPROVED_EMAILS do not wait either, but only in the Student and Research workspaces:
+they sign in there and use the tools at once, with no admin rights. In the Teaching workspace they
+wait for an admin like everyone else. An admin who rejects such an account still shuts it out.
+
 SIGNIN_APPROVAL_REQUIRED=false approves new accounts at once (for local testing only).
 """
 
@@ -35,12 +39,34 @@ def is_team(email: str) -> bool:
     return (email or "").strip().lower() in admin_emails()
 
 
-def status_of(user) -> str:
-    """approved, pending or rejected ("declined" from the earlier version counts as rejected)."""
-    if is_team(user.email):
-        return "approved"
+# The workspaces PREAPPROVED_EMAILS can use without waiting for an admin.
+PREAPPROVED_PORTALS = ("student", "researcher")
+
+
+def preapproved_emails() -> set[str]:
+    """PREAPPROVED_EMAILS: comma-separated, set by the developers in .env (restart after a change)."""
+    return {email.strip().lower() for email in (settings.preapproved_emails or "").split(",") if email.strip()}
+
+
+def is_preapproved(email: str) -> bool:
+    return (email or "").strip().lower() in preapproved_emails()
+
+
+def stored_status(user) -> str:
+    """What an admin decided (or "pending" for a new account); "declined" counts as rejected."""
     status = (getattr(user, "access", "") or "approved").lower()
     return "rejected" if status == "declined" else status if status in STATUSES else "approved"
+
+
+def status_of(user, portal: str | None = None) -> str:
+    """approved, pending or rejected, in this workspace (portal). Without a portal (the Admin page),
+    a pre-approved email counts as approved."""
+    if is_team(user.email):
+        return "approved"
+    status = stored_status(user)
+    if status == "pending" and is_preapproved(user.email) and (portal is None or portal in PREAPPROVED_PORTALS):
+        return "approved"
+    return status
 
 
 def new_account_status(email: str) -> str:
@@ -58,10 +84,15 @@ def check_can_sign_in(user) -> None:
         raise HTTPException(status_code=403, detail=REJECTED)
 
 
-def check(user) -> None:
-    """Every request to a tool: only approved, switched-on accounts pass (and the Kairoz team)."""
+TEACHING_WAITS = ("This email can use the Student and Research workspaces. The Teaching workspace needs a "
+                  "Kairoz admin to approve it.")
+
+
+def check(user, portal: str | None = None) -> None:
+    """Every request to a tool: only approved, switched-on accounts pass (and the Kairoz team);
+    pre-approved emails pass in the Student and Research workspaces."""
     check_can_sign_in(user)
-    if not is_team(user.email) and status_of(user) == "pending":
+    if not is_team(user.email) and status_of(user, portal) == "pending":
         if not approval_required():
             user.access = "approved"
             return

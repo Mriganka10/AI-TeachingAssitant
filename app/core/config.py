@@ -160,6 +160,9 @@ class Settings(BaseSettings):
     # New accounts (everyone not in ADMIN_EMAILS) wait until a Kairoz admin approves them on the Admin
     # page (app/core/access.py). false approves them at once: for local testing only.
     signin_approval_required: bool = True
+    # Emails that use the Student and Research workspaces without waiting for an admin (comma-
+    # separated). No admin rights; the Teaching workspace still needs an admin's approval.
+    preapproved_emails: str = ""
     deep_research_direct: bool = True
     # Automatic fix rounds after the final review (framework engine). Reports go to the user even
     # with open points, so one round is enough; each round costs about US$0.20.

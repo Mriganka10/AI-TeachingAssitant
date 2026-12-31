@@ -245,7 +245,7 @@ def _me(user: CurrentUser, portal: str | None = None) -> dict:
     return {"email": user.email, "role": user.role, "tenant_id": user.tenant_id, "portal": portal or user.portal,
             "name": user.name, "needs_name": not user.name, "admin": user.admin,
             "needs_profile": bool(user.missing_details), "missing_details": list(user.missing_details),
-            "access": user.access}
+            "access": user.access, "teaching_allowed": user.teaching_allowed}
 
 
 @router.get("/auth/me")
@@ -265,9 +265,13 @@ def switch_portal(
     also open the Student workspace, which runs as a student account in their own workspace."""
     if not user.admin and (is_student(user.role) or payload.portal == "student"):
         raise HTTPException(status_code=403, detail="Only Kairoz admins can switch to this workspace.")
+    if not user.admin and payload.portal == "teacher" and not user.teaching_allowed:
+        from app.core import access
+
+        raise HTTPException(status_code=403, detail=access.TEACHING_WAITS)
     _set_portal_cookie(response, payload.portal)
     role = STUDENT_ROLE if payload.portal == "student" else STAFF_ROLE
-    user = replace(user, role=role, portal=payload.portal) if user.admin else user
+    user = replace(user, role=role, portal=payload.portal) if user.admin else replace(user, portal=payload.portal)
     audit(
         db,
         tenant_id=user.tenant_id,
